@@ -1,0 +1,11 @@
+{
+  "cohereMetalCommit": "03ee5b8c0597c8bd414875944ddacbac96985d58",
+  "huggingFaceRepo": null,
+  "revision": null,
+  "files": [
+    { "path": "alignment.json", "sha256": "8d9588869cf05c4244e33fd797fafb38677d30ff9fc18f27f50a805d228551f3", "size": 599106 },
+    { "path": "index.json", "sha256": "de8e0889760a76b8f28f29ce78341ef1bde7f123b2ca338f1ef4935d7de87bb3", "size": 93690 },
+    { "path": "vocab.json", "sha256": "71fdbd5e26b07d5310d59ab46e3dda6e2bc9f143e9ed21a4c47b14ab1604517e", "size": 170589 },
+    { "path": "weights.bin", "sha256": "611d35c61de34ddea2b4671a5b60ee4dd01d93dd563df1a953e6f509bd55629e", "size": 484884480 }
+  ]
+}

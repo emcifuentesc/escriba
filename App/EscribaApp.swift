@@ -9,6 +9,7 @@ struct EscribaApp: App {
     var body: some Scene {
         MenuBarExtra("Escriba", systemImage: "waveform") {
             MenuBarMenu(permissions: appDelegate.permissions)
+                .environment(appDelegate.modelState)
         }
 
         Window("Library", id: LibraryView.windowID) {
@@ -21,14 +22,23 @@ struct EscribaApp: App {
         }
         .windowResizability(.contentSize)
         .defaultLaunchBehavior(appDelegate.permissions.needsSetupOnLaunch ? .presented : .suppressed)
+
+        Settings {
+            SettingsView()
+                .environment(appDelegate.modelState)
+        }
     }
 }
 
 private struct MenuBarMenu: View {
     let permissions: PermissionCenter
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
+    @Environment(ModelState.self) private var model
 
     var body: some View {
+        ModelStatusView(phase: model.phase)
+        Divider()
         Button("Open Library") {
             open(LibraryView.windowID)
         }
@@ -43,6 +53,11 @@ private struct MenuBarMenu: View {
         Button("Permissions…") {
             open(PermissionSetupView.windowID)
         }
+        Button("Settings…") {
+            openSettings()
+            NSApp.activate()
+        }
+        .keyboardShortcut(",")
         Divider()
         Button("Quit Escriba") {
             NSApp.terminate(nil)
@@ -59,12 +74,18 @@ private struct MenuBarMenu: View {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let permissions = PermissionCenter(provider: SystemPermissionProvider())
+    let modelState = ModelState()
 
     func applicationDidBecomeActive(_ notification: Notification) {
         permissions.refresh()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        checkChip()
+        modelState.provision()
+    }
+
+    private func checkChip() {
         let chipCheck = ChipCheck()
         guard chipCheck.support == .unsupported else { return }
 

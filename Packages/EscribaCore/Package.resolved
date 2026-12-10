@@ -1,0 +1,14 @@
+{
+  "originHash" : "8ae2c3feba0e17ebe92ce86dd6942b08b7f62c11a7692baf3f95cdaa406a06f9",
+  "pins" : [
+    {
+      "identity" : "cohere-metal",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/BradleyFarquharson/cohere-metal",
+      "state" : {
+        "revision" : "03ee5b8c0597c8bd414875944ddacbac96985d58"
+      }
+    }
+  ],
+  "version" : 3
+}

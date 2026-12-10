@@ -22,5 +22,8 @@ jobs:
         run: brew install xcodegen
       - name: Generate project
         run: xcodegen
+      # Runners only have Xcode 26, which compiles cohere-metal's .metal resources instead of copying them. Its Metal 4
+      # tensor ops need a macOS 26 target to compile. The result checks that the app builds but can't load the engine,
+      # which compiles the .metal sources at runtime; a runnable build needs Xcode 27 (README).
       - name: Build app
-        run: xcodebuild -scheme Escriba -destination 'platform=macOS' build
+        run: xcodebuild -scheme Escriba -destination 'platform=macOS' build MACOSX_DEPLOYMENT_TARGET=26.0
