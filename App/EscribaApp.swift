@@ -8,23 +8,40 @@ struct EscribaApp: App {
 
     var body: some Scene {
         MenuBarExtra("Escriba", systemImage: "waveform") {
-            MenuBarMenu()
+            MenuBarMenu(permissions: appDelegate.permissions)
         }
 
         Window("Library", id: LibraryView.windowID) {
             LibraryView()
         }
         .defaultLaunchBehavior(.suppressed)
+
+        Window("Set Up Escriba", id: PermissionSetupView.windowID) {
+            PermissionSetupView(permissions: appDelegate.permissions)
+        }
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(appDelegate.permissions.needsSetupOnLaunch ? .presented : .suppressed)
     }
 }
 
 private struct MenuBarMenu: View {
+    let permissions: PermissionCenter
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Button("Open Library") {
-            openWindow(id: LibraryView.windowID)
-            NSApp.activate()
+            open(LibraryView.windowID)
+        }
+        ForEach(Feature.allCases, id: \.self) { feature in
+            let missing = permissions.missingPermissions(for: feature)
+            if !missing.isEmpty {
+                Button("\(feature.title) needs \(missing.map(\.title).formatted(.list(type: .and)))") {
+                    open(PermissionSetupView.windowID)
+                }
+            }
+        }
+        Button("Permissions…") {
+            open(PermissionSetupView.windowID)
         }
         Divider()
         Button("Quit Escriba") {
@@ -32,9 +49,21 @@ private struct MenuBarMenu: View {
         }
         .keyboardShortcut("q")
     }
+
+    private func open(_ windowID: String) {
+        openWindow(id: windowID)
+        NSApp.activate()
+    }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    let permissions = PermissionCenter(provider: SystemPermissionProvider())
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        permissions.refresh()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         let chipCheck = ChipCheck()
         guard chipCheck.support == .unsupported else { return }
