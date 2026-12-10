@@ -14,7 +14,7 @@ The bundle is not published yet, so for now Escriba asks for a custom model fold
 
 ## Build
 
-You need Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen). The Xcode project is generated from `project.yml` and is not checked in.
+You need Xcode 27 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen). The Xcode project is generated from `project.yml` and is not checked in. Xcode 26 builds the app only with `MACOSX_DEPLOYMENT_TARGET=26.0`, and it compiles cohere-metal's Metal kernels into a library instead of copying the sources the engine compiles at runtime, so the model fails to load.
 
 ```sh
 brew install xcodegen
