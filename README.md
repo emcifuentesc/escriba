@@ -4,7 +4,13 @@ Escriba is an open-source macOS menu bar app that turns speech into text on your
 
 It requires macOS 26 and Apple Silicon. M3 and later are officially supported. On older chips Escriba warns you and offers a "Try Anyway" option.
 
-Escriba is in early development. The current build is the app skeleton: a menu bar item, an empty Library window, the chip check, and a first-launch setup that asks for Microphone, System Audio Recording, and Accessibility access.
+Escriba is in early development. The current build is the app skeleton: a menu bar item, an empty Library window, the chip check, a first-launch setup that asks for Microphone, System Audio Recording, and Accessibility access, and the model download.
+
+## Model
+
+On first launch Escriba downloads the model bundle (about 485 MB) from a pinned Hugging Face revision into `~/Library/Application Support/Escriba/models/` and checks every file's SHA-256. An interrupted download resumes on the next launch. The pinned revision and checksums live in `App/Resources/model-manifest.json`.
+
+The bundle is not published yet, so for now Escriba asks for a custom model folder in Settings. Point it at a bundle exported with cohere-metal's `tools/export.py` at the commit in the manifest.
 
 ## Build
 
@@ -29,6 +35,12 @@ All logic lives in the `EscribaCore` Swift package. Run its tests with:
 ```sh
 cd Packages/EscribaCore
 swift test
+```
+
+The engine test is skipped unless you give it a model bundle and a clip:
+
+```sh
+ESCRIBA_MODEL_FOLDER=/path/to/bundle ESCRIBA_TEST_CLIP=/path/to/clip.wav swift test --filter CohereMetalTranscriberTests
 ```
 
 ## Attribution
