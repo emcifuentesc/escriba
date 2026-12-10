@@ -4,7 +4,7 @@ Escriba is an open-source macOS menu bar app that turns speech into text on your
 
 It requires macOS 26 and Apple Silicon. M3 and later are officially supported. On older chips Escriba warns you and offers a "Try Anyway" option.
 
-Escriba is in early development. The current build is the app skeleton: a menu bar item, an empty Library window, and the chip check.
+Escriba is in early development. The current build is the app skeleton: a menu bar item, an empty Library window, the chip check, and a first-launch setup that asks for Microphone, System Audio Recording, and Accessibility access.
 
 ## Build
 

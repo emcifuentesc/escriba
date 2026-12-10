@@ -17,6 +17,14 @@ targets:
       - App
     dependencies:
       - package: EscribaCore
+    entitlements:
+      path: App/Escriba.entitlements
+      properties:
+        com.apple.security.device.audio-input: true
+    info:
+      path: App/Info.plist
+      properties:
+        NSAudioCaptureUsageDescription: Escriba records the audio of the app you choose for a Live Session, so the other people in the meeting are transcribed too. Audio is transcribed on this Mac and never leaves it.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.emcifuentesc.Escriba
@@ -27,6 +35,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Escriba
         INFOPLIST_KEY_LSUIElement: YES
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Escriba listens to your microphone for Dictation and for your side of a Live Session. Audio is transcribed on this Mac and never leaves it.
         ENABLE_APP_SANDBOX: NO
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_STYLE: Manual
