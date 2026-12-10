@@ -1,0 +1,126 @@
+# Escriba
+
+A personal, open-source macOS app (macOS 26, Apple Silicon) that turns speech into text locally using Cohere Transcribe. It has three modes: transcribing existing recordings, transcribing meetings live, and dictating into any text field.
+
+## Language
+
+### Modes
+
+**File Transcription**:
+Turning an existing audio or video file (mp4, mov, wav, mp3, …) into a **Transcript**.
+_Avoid_: Import, upload
+
+**Live Session**:
+Capturing system audio and microphone during a meeting while it happens, and producing a **Transcript** from them.
+_Avoid_: Live recording, listening mode
+
+**Dictation**:
+Speech captured after a global shortcut is pressed, transcribed, and inserted as text at the cursor in whatever app has focus.
+_Avoid_: Text-to-speech, TTS (that is the opposite direction and out of scope)
+
+**Source App**:
+The single app (Zoom, a browser, Teams…) whose audio a **Live Session** captures as the system track. Other apps' sound is ignored.
+_Avoid_: Target, tapped process
+
+**Echo**:
+Audio from the **Source App** that the microphone picks up from the speakers. It must never be attributed to **Me**.
+
+### Language
+
+**Language Set**:
+The languages the user has enabled, chosen from the model's 14, optionally including **Auto**.
+_Avoid_: Supported languages (that means all 14)
+
+**Active Language**:
+The single member of the **Language Set** currently used for transcription. It is shown in the menu bar and switched by a hotkey that cycles through the **Language Set**, with a brief toast naming the new choice.
+
+**Auto**:
+Letting the model detect the spoken language itself instead of being told one.
+
+### Output
+
+**Transcript**:
+The time-stamped text produced from a **File Transcription** or a **Live Session**.
+_Avoid_: Notes, minutes
+
+**Utterance**:
+A continuous stretch of speech from one track, bounded by pauses. It is the unit of text in a **Transcript**.
+_Avoid_: Segment, chunk, line
+
+**Draft Transcript**:
+A **Transcript** still being built during a **Live Session**: **Utterances** arrive in near real time with temporary **Speakers**.
+
+**Finalize**:
+The pass that turns a recording into a final **Transcript**: diarization over the full audio, stable **Speakers**, and word timestamps. Every **File Transcription** goes through it, and so does every **Live Session** when it stops.
+_Avoid_: Post-process, reprocess
+
+**Speaker**:
+One distinct voice detected within a single **Transcript**, at first named generically ("Speaker 2").
+_Avoid_: Participant, attendee, voice
+
+**Speaker Label**:
+The human name the user gives a **Speaker** ("Ana"). It applies only within that **Transcript**.
+_Avoid_: Tag, alias
+
+**Merge Speakers**:
+A user correction that combines two **Speakers** diarization wrongly split into one, keeping one **Speaker Label**.
+
+**Reassign**:
+A user correction that moves one **Utterance** to a different **Speaker**.
+
+**Me**:
+The **Speaker** for the microphone track of a **Live Session**. It is labeled automatically and never inferred by diarization.
+
+**Library**:
+The collection of all **Transcripts**, kept inside Escriba and browsed only in the app.
+_Avoid_: Archive, folder, vault
+
+**Export**:
+Writing a **Transcript** out of the **Library** into a portable file format.
+
+**Vault Target**:
+The Obsidian vault and folder that "Send to Obsidian" **Exports** a **Transcript** into as a Markdown note.
+_Avoid_: Sync folder
+
+**Original File**:
+The user's audio or video file behind a **File Transcription**. The **Library** references it and never copies it.
+_Avoid_: Source file, upload
+
+**Queue**:
+The ordered list of pending **File Transcriptions** and **Finalize** passes. It runs one at a time and yields to **Live Sessions** and **Dictation**.
+_Avoid_: Jobs, batch
+
+## Relationships
+
+- The **Active Language** governs **Dictation** only. **Live Sessions** and **File Transcriptions** choose their language when they start (pre-filled from the **Active Language** for Live Sessions, **Auto** for files)
+- A **Transcript** has exactly one language. A running **Live Session** never changes language, even if the **Active Language** changes
+- A **File Transcription** produces exactly one **Transcript**
+- A **Live Session** produces exactly one **Transcript**
+- **Dictation** produces inserted text, not a **Transcript**
+- A **Transcript** has one or more **Speakers**. Each **Speaker** may have one **Speaker Label**
+- A **Live Session** **Transcript** always includes **Me**. A **File Transcription** **Transcript** never does automatically
+- The **Library** holds every **Transcript**; a **Live Session**'s audio lives in the **Library**, while a **File Transcription** only points to its **Original File**
+- **Export** is one-way and on demand; the **Library** is the source of truth, and re-exporting to a **Vault Target** asks before overwriting an existing note
+- With wikilinks enabled, each **Speaker Label** becomes an Obsidian link, so a person's note backlinks to every **Transcript** they spoke in
+- A **Live Session** captures exactly one **Source App** plus the microphone
+- A mic **Utterance** that duplicates a system **Utterance** is **Echo** and is dropped
+- A **Live Session** is always started by the user, may be paused (paused time is not recorded), and stops by the user or after sustained silence on both tracks
+- An interrupted **Live Session** (crash, power loss) is recoverable: its audio and **Draft Transcript** are on disk and can be **Finalized** on the next launch
+- A **Live Session** produces a **Draft Transcript** until it stops, then is **Finalized**
+- **Speaker Labels** can only be assigned after **Finalize**, because **Speakers** in a **Draft Transcript** are temporary
+- After **Finalize**, the user may edit an **Utterance**'s text, **Reassign** it, or **Merge Speakers**. Re-running **Finalize** on an edited **Transcript** must not silently discard those corrections
+- In v1, **Speakers** are not recognized across **Transcripts** (each one starts with new generic Speakers)
+
+## Example dialogue
+
+> **Dev:** "During a **Live Session**, can I rename Speaker 2 to Ana right away?"
+> **Domain expert:** "No. That's still a **Draft Transcript**, so Speaker 2 is temporary. After you stop, **Finalize** settles the **Speakers**, and then you label them. If diarization split Ana in two, **Merge Speakers**."
+> **Dev:** "And if Ana's voice leaks from the speakers into my mic?"
+> **Domain expert:** "That's **Echo**. It's dropped, never attributed to **Me**."
+> **Dev:** "If I switch the **Active Language** to EN mid-call?"
+> **Domain expert:** "Only **Dictation** follows it. The running **Live Session** keeps the language it started with; a **Transcript** has one language."
+
+## Flagged ambiguities
+
+- "identify voices" could mean me-vs-them, speakers within one Transcript, or recognizing people across meetings. Resolved: v1 does the first two; recognizing people across meetings is deferred.
+- "text to speech" in the original brief meant speech-to-text **Dictation**. Resolved: TTS is out of scope.
