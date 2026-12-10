@@ -15,9 +15,15 @@ jobs:
         run: swift test
 
   app-build:
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      # cohere-metal's Compact.metal uses Metal 4 tensor ops that Xcode 26's Metal compiler rejects.
+      - name: Select newest Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest
+      - run: xcodebuild -version
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate project
