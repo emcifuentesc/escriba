@@ -19,13 +19,14 @@ final class LiveSessionFeature {
     let permissions: PermissionCenter
     @ObservationIgnored private let model: ModelState
     @ObservationIgnored private let library: LibraryModel
-    @ObservationIgnored private let diarizer = FluidAudioDiarizer()
+    @ObservationIgnored private let diarizer: FluidAudioDiarizer
     private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "live-session")
 
-    init(permissions: PermissionCenter, model: ModelState, library: LibraryModel) {
+    init(permissions: PermissionCenter, model: ModelState, library: LibraryModel, diarizer: FluidAudioDiarizer) {
         self.permissions = permissions
         self.model = model
         self.library = library
+        self.diarizer = diarizer
     }
 
     var missingPermissions: [Permission] { permissions.missingPermissions(for: .liveSession) }

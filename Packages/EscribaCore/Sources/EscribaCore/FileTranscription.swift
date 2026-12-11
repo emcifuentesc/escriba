@@ -8,7 +8,7 @@ public struct FileTranscription: Sendable {
         finalizer = Finalizer(transcriber: transcriber, diarizer: diarizer)
     }
 
-    /// `progress` covers the Finalize pass, from 0 to 1; decoding comes first and is quick.
+    /// `progress` gets 0 once decoding is done, then the fraction of the Finalize pass done, up to 1.
     @concurrent
     public func run(
         _ url: URL,
@@ -16,6 +16,7 @@ public struct FileTranscription: Sendable {
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> Transcript {
         let track = try await AudioDecoder.decode(url)
+        progress(0)
         let prior = Transcript(
             title: url.deletingPathExtension().lastPathComponent,
             language: language,

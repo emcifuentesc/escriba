@@ -4,42 +4,33 @@ import Observation
 import os
 import UniformTypeIdentifiers
 
-/// The Library as the app shows it, and the one File Transcription that may be running (the Queue is #6).
+/// The Library as the app shows it, and the Queue of File Transcriptions feeding it.
 @MainActor @Observable
 final class LibraryModel {
-    enum Activity: Equatable {
-        case idle
-        /// Downloading the diarization models, on the first File Transcription only, or loading them.
-        case preparingSpeakerModels(fileName: String, progress: Double)
-        case transcribing(fileName: String, progress: Double)
-
-        var fileName: String? {
-            switch self {
-            case .idle: nil
-            case .preparingSpeakerModels(let fileName, _), .transcribing(let fileName, _): fileName
-            }
-        }
-    }
-
     private(set) var transcripts: [Transcript] = []
-    private(set) var activity: Activity = .idle
     /// The last failure, shown until dismissed.
     var failure: String? {
         didSet { if failure != nil { windowRequests += 1 } }
     }
-    /// Bumped to bring the Library window forward, where progress and failures show.
+    /// Bumped to bring the Library window forward, where the Queue and failures show.
     private(set) var windowRequests = 0
     var selection: Transcript.ID?
+    /// Whether the Library window is open and key. When it isn't, a finished File Transcription posts a notification.
+    @ObservationIgnored var isWindowActive = false
+
+    @ObservationIgnored private(set) lazy var queue = Queue { [weak self] transcript in try self?.keepFileTranscription(transcript) }
 
     static let supportedTypes: [UTType] = [.audiovisualContent]
 
     @ObservationIgnored private let model: ModelState
     @ObservationIgnored private let library: Library?
-    @ObservationIgnored private let diarizer = FluidAudioDiarizer()
-    private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "library")
+    @ObservationIgnored private let diarizer: FluidAudioDiarizer
+    @ObservationIgnored private let notifier = CompletionNotifier()
+    nonisolated private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "library")
 
-    init(model: ModelState) {
+    init(model: ModelState, diarizer: FluidAudioDiarizer) {
         self.model = model
+        self.diarizer = diarizer
         var library: Library?
         do {
             library = try Library(storeURL: Library.defaultStoreURL)
@@ -51,52 +42,50 @@ final class LibraryModel {
             failure = "Escriba can't open its Library: \(error.localizedDescription)"
         }
         self.library = library
+        notifier.onOpen = { [weak self] id in
+            self?.selection = id
+            self?.windowRequests += 1
+        }
     }
 
     func chooseFile() {
         NSApp.activate()
         let panel = NSOpenPanel()
-        panel.message = "Choose an audio or video file to transcribe."
+        panel.message = "Choose audio or video files to transcribe."
         panel.prompt = "Transcribe"
         panel.allowedContentTypes = Self.supportedTypes
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        transcribe(url)
+        panel.allowsMultipleSelection = true
+        guard panel.runModal() == .OK else { return }
+        transcribe(panel.urls)
     }
 
-    func transcribe(_ url: URL) {
-        if let fileName = activity.fileName {
-            failure = "Escriba is still transcribing \(fileName). Try again when it finishes."
-            return
-        }
-        guard let library else { return }
-
-        activity = .preparingSpeakerModels(fileName: url.lastPathComponent, progress: 0)
-        windowRequests += 1
-        Task {
-            defer { activity = .idle }
-            do {
-                guard let transcriber = try await readyTranscriber() else {
-                    failure = "The speech model isn't available. Check its status in the menu bar, then try again."
-                    return
+    /// Adds each file to the Queue, in order.
+    func transcribe(_ urls: [URL]) {
+        guard library != nil, !urls.isEmpty else { return }
+        for url in urls {
+            queue.enqueue(url.lastPathComponent) { [model, diarizer] report in
+                Self.log.info("Transcribing \(url.lastPathComponent, privacy: .public)")
+                do {
+                    guard let transcriber = try await model.readyTranscriber() else { throw ModelUnavailable() }
+                    try await diarizer.prepare { report(.preparing, $0) }
+                    report(.decoding, 0)
+                    // FileTranscription reports 0 once decoding is done, then the Finalize pass's progress.
+                    return try await FileTranscription(transcriber: transcriber, diarizer: diarizer).run(url) {
+                        report(.finalizing, $0)
+                    }
+                } catch {
+                    Self.log.error("Transcribing \(url.lastPathComponent, privacy: .public) stopped: \(error, privacy: .public)")
+                    throw error
                 }
-                try await diarizer.prepare { fraction in
-                    Task { @MainActor [weak self] in self?.reportProgress(fraction, for: url, preparing: true) }
-                }
-                activity = .transcribing(fileName: url.lastPathComponent, progress: 0)
-                let transcript = try await FileTranscription(transcriber: transcriber, diarizer: diarizer).run(url) { fraction in
-                    Task { @MainActor [weak self] in self?.reportProgress(fraction, for: url, preparing: false) }
-                }
-                try library.save(transcript)
-                transcripts = try library.transcripts()
-                selection = transcript.id
-                Self.log.info("Transcribed \(url.lastPathComponent, privacy: .public): \(transcript.utterances.count) utterances, \(transcript.speakers.count) speakers")
-            } catch is CancellationError {
-            } catch {
-                Self.log.error("Transcribing \(url.lastPathComponent, privacy: .public) failed: \(error, privacy: .public)")
-                failure = error.localizedDescription
             }
         }
+        windowRequests += 1
+    }
+
+    private func keepFileTranscription(_ transcript: Transcript) throws {
+        try keep(transcript)
+        Self.log.info("Transcribed \(transcript.title, privacy: .public): \(transcript.utterances.count) utterances, \(transcript.speakers.count) speakers")
+        if !isWindowActive { notifier.notifyFinished(transcript) }
     }
 
     /// Where a Live Session records; nil when the Library couldn't be opened.
@@ -154,27 +143,10 @@ final class LibraryModel {
         let name = title.replacing(/[\/:]/, with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? "Transcript" : name
     }
+}
 
-    /// Waits while the model is still being checked, downloaded or loaded, as it is right after launch.
-    private func readyTranscriber() async throws -> (any Transcriber)? {
-        while true {
-            if let transcriber = model.transcriber { return transcriber }
-            switch model.phase {
-            case .checking, .downloading, .loading: try await Task.sleep(for: .milliseconds(250))
-            case .ready, .notPublished, .failed: return nil
-            }
-        }
-    }
-
-    /// Progress arrives in hops to the main actor, so a late one from preparing can land after transcribing starts.
-    private func reportProgress(_ fraction: Double, for url: URL, preparing: Bool) {
-        switch activity {
-        case .preparingSpeakerModels(let fileName, let progress) where preparing && fileName == url.lastPathComponent && fraction > progress:
-            activity = .preparingSpeakerModels(fileName: fileName, progress: fraction)
-        case .transcribing(let fileName, let progress) where !preparing && fileName == url.lastPathComponent && fraction > progress:
-            activity = .transcribing(fileName: fileName, progress: fraction)
-        default:
-            break
-        }
+private struct ModelUnavailable: LocalizedError {
+    var errorDescription: String? {
+        "The speech model isn't available. Check its status in the menu bar, then try again."
     }
 }

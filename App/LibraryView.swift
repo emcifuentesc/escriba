@@ -5,6 +5,7 @@ struct LibraryView: View {
     static let windowID = "library"
 
     @Environment(LibraryModel.self) private var library
+    @Environment(\.appearsActive) private var appearsActive
     @State private var isTargeted = false
 
     var body: some View {
@@ -18,13 +19,8 @@ struct LibraryView: View {
             }
             .navigationSplitViewColumnWidth(min: 200, ideal: 240)
             .safeAreaInset(edge: .bottom) {
-                switch library.activity {
-                case .idle:
-                    EmptyView()
-                case .preparingSpeakerModels(let fileName, let progress):
-                    ActivityStatus(text: "Getting speaker detection ready for \(fileName)…", progress: progress)
-                case .transcribing(let fileName, let progress):
-                    ActivityStatus(text: "Transcribing \(fileName)…", progress: progress)
+                if !library.queue.items.isEmpty {
+                    QueueSection(queue: library.queue)
                 }
             }
         } detail: {
@@ -41,13 +37,14 @@ struct LibraryView: View {
         .toolbar {
             Button("Transcribe File…", systemImage: "plus") { library.chooseFile() }
                 .keyboardShortcut("o")
-                .disabled(library.activity != .idle)
         }
         .dropDestination(for: URL.self) { urls, _ in
-            guard let url = urls.first(where: \.isFileURL) else { return false }
-            library.transcribe(url)
-            return true
+            let files = urls.filter(\.isFileURL)
+            library.transcribe(files)
+            return !files.isEmpty
         } isTargeted: { isTargeted = $0 }
+        .onChange(of: appearsActive, initial: true) { library.isWindowActive = appearsActive }
+        .onDisappear { library.isWindowActive = false }
         .overlay {
             if isTargeted {
                 RoundedRectangle(cornerRadius: 12)
@@ -82,19 +79,99 @@ private struct TranscriptRow: View {
     }
 }
 
-private struct ActivityStatus: View {
-    let text: String
-    let progress: Double
+private struct QueueSection: View {
+    let queue: Queue
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(text)
-                .font(.caption)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            ProgressView(value: progress)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Queue").font(.caption.bold()).foregroundStyle(.secondary)
+                Spacer()
+                if queue.items.contains(where: \.state.isCompleted) {
+                    Button("Clear") { queue.clearCompleted() }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                }
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(queue.items) { item in
+                        QueueRow(item: item) { queue.cancel(item.id) }
+                    }
+                }
+            }
+            .frame(maxHeight: 180)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .padding(10)
         .background(.bar)
+    }
+}
+
+private struct QueueRow: View {
+    let item: QueueItem
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Text(item.name)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
+                if item.isCancellable {
+                    Button("Cancel", systemImage: "xmark.circle.fill", action: cancel)
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                        .help("Cancel")
+                }
+            }
+            switch item.state {
+            case .queued:
+                status("Waiting")
+            case .running(let phase, let progress) where phase == .decoding || progress == 0:
+                ProgressView().progressViewStyle(.linear)
+                status(phase.title)
+            case .running(let phase, let progress):
+                ProgressView(value: progress)
+                status("\(phase.title) · \(progress.formatted(.percent.precision(.fractionLength(0))))")
+            case .finished:
+                Label("Done", systemImage: "checkmark.circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            case .failed(let message):
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .lineLimit(3)
+            case .cancelled:
+                status("Cancelling…")
+            }
+        }
+    }
+
+    private func status(_ text: String) -> some View {
+        Text(text).font(.caption2).foregroundStyle(.secondary)
+    }
+}
+
+private extension QueueItem {
+    var isCancellable: Bool {
+        switch state {
+        case .queued, .running: true
+        case .finished, .failed, .cancelled: false
+        }
+    }
+}
+
+private extension TranscriptionPhase {
+    var title: String {
+        switch self {
+        case .preparing: "Getting ready"
+        case .decoding: "Decoding"
+        case .finalizing: "Transcribing and identifying speakers"
+        }
     }
 }

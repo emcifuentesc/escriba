@@ -104,14 +104,15 @@ private struct MenuBarMenu: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let permissions = PermissionCenter(provider: SystemPermissionProvider())
     let modelState = ModelState()
+    /// One for the whole app, so the speaker models load once for File Transcriptions and Live Sessions.
+    let diarizer = FluidAudioDiarizer()
     let language = LanguageFeature()
     private(set) lazy var dictation = DictationFeature(permissions: permissions, model: modelState, language: language)
-    lazy var library = LibraryModel(model: modelState)
-    private(set) lazy var liveSession = LiveSessionFeature(permissions: permissions, model: modelState, library: library)
+    lazy var library = LibraryModel(model: modelState, diarizer: diarizer)
+    private(set) lazy var liveSession = LiveSessionFeature(permissions: permissions, model: modelState, library: library, diarizer: diarizer)
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let url = urls.first else { return }
-        library.transcribe(url)
+        library.transcribe(urls)
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
