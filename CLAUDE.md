@@ -13,3 +13,13 @@ Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 ### Domain docs
 
 Single-context: `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Running the app during verification
+
+These rules exist because a test run once typed into another app on the maintainer's Mac.
+
+- Never send synthetic keystrokes, clicks, or UI scripting (System Events, `CGEvent` posts, `osascript`) system-wide. Drive Escriba through in-process test hooks or launch arguments. If you must script the UI, first verify that the target is the Escriba process you launched and that it's frontmost at that instant.
+- Never screenshot the whole desktop. Capture only Escriba's window.
+- Never open the maintainer's real Library. Use the `-LibraryStorePath` launch argument or an isolated `HOME`.
+- Tests must not paste into the frontmost app. Use the fake `TextInserter`.
+- Keep audio playback short and quiet. Prefer tapping an `afplay` process.
