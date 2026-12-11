@@ -26,6 +26,7 @@ struct EscribaApp: App {
         Settings {
             SettingsView()
                 .environment(appDelegate.modelState)
+                .environment(appDelegate.dictation)
         }
     }
 }
@@ -75,14 +76,17 @@ private struct MenuBarMenu: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let permissions = PermissionCenter(provider: SystemPermissionProvider())
     let modelState = ModelState()
+    private(set) lazy var dictation = DictationFeature(permissions: permissions, model: modelState)
 
     func applicationDidBecomeActive(_ notification: Notification) {
         permissions.refresh()
+        dictation.refresh()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         checkChip()
         modelState.provision()
+        dictation.refresh()
     }
 
     private func checkChip() {

@@ -37,11 +37,21 @@ cd Packages/EscribaCore
 swift test
 ```
 
-The engine test is skipped unless you give it a model bundle and a clip:
+The engine tests are skipped unless you give them a model bundle and a clip. The Dictation latency test needs a clip of at least 5 s and checks that text is inserted within 150 ms of releasing the hotkey:
 
 ```sh
-ESCRIBA_MODEL_FOLDER=/path/to/bundle ESCRIBA_TEST_CLIP=/path/to/clip.wav swift test --filter CohereMetalTranscriberTests
+ESCRIBA_MODEL_FOLDER=/path/to/bundle ESCRIBA_TEST_CLIP=/path/to/clip.wav swift test --filter "CohereMetalTranscriberTests|DictationLatencyTests"
 ```
+
+The microphone test records 2 s from the default input and needs microphone access for the terminal:
+
+```sh
+ESCRIBA_MIC_TEST=1 swift test --filter MicrophoneCaptureTests
+```
+
+## Dictation
+
+Hold Right Option, speak, and let go: the text is pasted at the cursor of the app you're in, and your clipboard is put back afterwards. Change the key in Settings. Dictation needs Microphone and Accessibility access and a loaded model.
 
 ## Attribution
 
