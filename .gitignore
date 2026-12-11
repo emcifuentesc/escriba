@@ -11,3 +11,6 @@ DerivedData/
 .build/
 .swiftpm/
 xcuserdata/
+
+# Agent worktrees
+.claude/worktrees/
