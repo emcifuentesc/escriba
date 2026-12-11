@@ -70,6 +70,60 @@ public final class Library {
         } catch CocoaError.fileNoSuchFile {}
     }
 
+    /// Live Sessions whose Finalize never finished, because Escriba crashed, was force quit or lost power while they
+    /// recorded or Finalized. Each is a Draft Transcript with tracks on disk, or a folder of tracks the Library holds no
+    /// Transcript for, given a Draft Transcript rebuilt from the folder. Only the tracks still on disk are listed, and
+    /// a session with none is left out, since there is nothing to Finalize. `running` is the session recording now,
+    /// which isn't interrupted. Newest first.
+    public func interruptedLiveSessions(excluding running: Transcript.ID? = nil) throws -> [Transcript] {
+        let transcripts = try transcripts()
+        let known = Set(transcripts.map(\.id))
+        let drafts = transcripts.filter { $0.stage == .draft && !$0.libraryTracks.isEmpty }
+        let orphans = try orphanedFolders().filter { !known.contains($0.id) }.map(rebuiltDraft)
+        return (drafts + orphans)
+            .filter { $0.id != running }
+            .compactMap(keepingTracksOnDisk)
+            .sorted { $0.createdAt > $1.createdAt }
+    }
+
+    private func orphanedFolders() throws -> [(id: UUID, folder: URL)] {
+        let folders: [URL]
+        do {
+            folders = try FileManager.default.contentsOfDirectory(at: liveSessionsDirectory, includingPropertiesForKeys: nil)
+        } catch CocoaError.fileReadNoSuchFile {
+            return []
+        }
+        return folders.compactMap { folder in UUID(uuidString: folder.lastPathComponent).map { ($0, folder) } }
+    }
+
+    private func rebuiltDraft(_ orphan: (id: UUID, folder: URL)) -> Transcript {
+        let createdAt = (try? FileManager.default.attributesOfItem(atPath: orphan.folder.path)[.creationDate] as? Date) ?? .now
+        return Transcript(
+            id: orphan.id,
+            title: "Interrupted Live Session, \(createdAt.formatted(date: .abbreviated, time: .shortened))",
+            createdAt: createdAt,
+            language: .auto,
+            speakers: [LiveDraft.me],
+            libraryTracks: [LiveSessionRecording.microphoneTrack, LiveSessionRecording.sourceAppTrack]
+        )
+    }
+
+    private func keepingTracksOnDisk(_ draft: Transcript) -> Transcript? {
+        let folder = folder(for: draft.id)
+        let tracks = draft.libraryTracks.filter { FileManager.default.fileExists(atPath: folder.appending(path: $0.fileName).path) }
+        guard !tracks.isEmpty else { return nil }
+        return Transcript(
+            id: draft.id,
+            title: draft.title,
+            createdAt: draft.createdAt,
+            language: draft.language,
+            speakers: draft.speakers,
+            utterances: draft.utterances,
+            corrections: draft.corrections,
+            libraryTracks: tracks
+        )
+    }
+
     /// A Live Session plays its mix of all tracks, written by Finalize, or the Source App track if Finalize never
     /// wrote one. A File Transcription follows the Original File's bookmark, and stores a fresh one when the file has
     /// moved or been renamed.
@@ -120,10 +174,12 @@ final class TranscriptRecord {
         content = try JSONEncoder().encode(Content(transcript))
     }
 
-    /// Re-Finalize may change the language as well as the content.
+    /// Re-Finalize may change the language as well as the content, and recovering a Live Session may leave out a
+    /// track that never reached the disk.
     func update(from transcript: Transcript) throws {
         title = transcript.title
         language = transcript.language.rawValue
+        libraryTracks = transcript.libraryTracks.isEmpty ? nil : try JSONEncoder().encode(transcript.libraryTracks)
         content = try JSONEncoder().encode(Content(transcript))
     }
 

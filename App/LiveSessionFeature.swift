@@ -5,7 +5,7 @@ import os
 import SwiftUI
 
 /// Wires the **Live Session** into the app: starting one on a Source App, pausing it, the menu bar indicator, the
-/// speakers and silence warnings, and Finalize when it stops.
+/// speakers and silence warnings, Finalize when it stops, and recovering one that was interrupted.
 @MainActor @Observable
 final class LiveSessionFeature: LiveSessionHost {
     var silenceTimeoutMinutes: Int {
@@ -45,8 +45,9 @@ final class LiveSessionFeature: LiveSessionHost {
     }
 
     var state: LiveSessionState { runner.session.state }
-    /// The Transcript the running session records into, from Start until Finalize ends; nil when idle.
-    var transcriptID: Transcript.ID? { runner.recording?.id }
+    /// The Transcript the running session records into, from Start until Finalize ends, or the one being recovered;
+    /// nil when idle.
+    var transcriptID: Transcript.ID? { runner.recording?.id ?? runner.recovering?.id }
     var missingPermissions: [Permission] { permissions.missingPermissions(for: .liveSession) }
 
     func start(_ sourceApp: SourceApp, language: Language) throws {
@@ -81,6 +82,22 @@ final class LiveSessionFeature: LiveSessionHost {
     private func hideSpeakersWarning() {
         hidingSpeakersWarning?.cancel()
         speakersPill.hide()
+    }
+
+    /// Offers to recover every interrupted Live Session: keeps each in the Library as a Draft Transcript, whose view
+    /// offers Recover and Discard, and shows the newest, which it returns.
+    @discardableResult
+    func offerRecovery() -> Transcript? {
+        guard let newest = library.keepInterruptedLiveSessions(excluding: transcriptID).first else { return nil }
+        Self.log.info("Offering to recover an interrupted Live Session")
+        library.show(newest.id)
+        return newest
+    }
+
+    /// Finalizes an interrupted Live Session from what it left on disk. Does nothing while another session runs.
+    func recover(_ draft: Transcript) {
+        guard state == .idle, let folder = library.liveSessionFolder(for: draft.id) else { return }
+        runner.recover(draft, folder: folder)
     }
 
     func pause() { runner.pause() }
@@ -182,7 +199,7 @@ struct LiveSessionMenu: View {
 
     var body: some View {
         let recording = liveSession.runner.recording
-        let name = recording?.sourceApp.name ?? ""
+        let name = recording?.sourceApp.name ?? liveSession.runner.recovering?.title ?? ""
         switch liveSession.state {
         case .idle:
             Button("Start Live Session…") {

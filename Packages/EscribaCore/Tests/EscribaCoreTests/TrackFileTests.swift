@@ -62,6 +62,21 @@ import Testing
         withExtendedLifetime(writer) {}
     }
 
+    /// Power loss can cut a write short in the middle of a sample; the half sample is dropped.
+    @Test func aTrackCutMidSampleDecodesItsWholeSamples() async throws {
+        let writer = try TrackFileWriter(url: url, flushLength: 16_000)
+        try writer.append(Self.ramp(16_000))
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data([0x12]))
+        try handle.close()
+
+        let track = try await AudioDecoder.decode(url)
+
+        #expect(track.samples.count == 16_000)
+        withExtendedLifetime(writer) {}
+    }
+
     @Test func loudSamplesAreClipped() async throws {
         let writer = try TrackFileWriter(url: url, flushLength: 4)
         try writer.append([2, -3, 0.5, 0])
