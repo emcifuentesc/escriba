@@ -112,8 +112,10 @@ struct TranscriptView: View {
                 ForEach(ExportFormat.allCases, id: \.self) { format in
                     Button("\(format.displayName)…") { library.export(transcript, as: format) }
                 }
+                Divider()
+                Button("Send to Obsidian") { library.sendToObsidian(transcript) }
             }
-            .help("Export this Transcript to a file")
+            .help("Export this Transcript to a file, or send it to your Obsidian vault")
         }
     }
 

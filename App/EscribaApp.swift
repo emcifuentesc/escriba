@@ -134,6 +134,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         modelState.provision()
         language.start()
         dictation.refresh()
+        // `-SendToObsidian <Transcript id>` at launch sends it, so a trial run can drive the flow without clicking.
+        if let id = UserDefaults.standard.string(forKey: "SendToObsidian").flatMap(UUID.init(uuidString:)),
+           let transcript = library.transcripts.first(where: { $0.id == id }) {
+            library.sendToObsidian(transcript)
+        }
     }
 
     private func checkChip() {
