@@ -109,7 +109,9 @@ private struct MenuBarMenu: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let permissions = PermissionCenter(provider: SystemPermissionProvider())
     /// Checks the appcast on Sparkle's schedule (SUEnableAutomaticChecks in project.yml) and on "Check for Updates…".
-    let updates = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+    let updates: SPUStandardUpdaterController
+    /// Sparkle holds its delegate weakly.
+    private let updateAlerts: UpdateAlertPresenter
     let modelState = ModelState()
     /// One for the whole app, so the speaker models load once for File Transcriptions and Live Sessions.
     let diarizer = FluidAudioDiarizer()
@@ -125,6 +127,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         diarizer: diarizer,
         activity: activity
     )
+
+    override init() {
+        let alerts = UpdateAlertPresenter()
+        updateAlerts = alerts
+        updates = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: alerts)
+        super.init()
+    }
 
     func application(_ application: NSApplication, open urls: [URL]) {
         library.transcribe(urls)
