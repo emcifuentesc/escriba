@@ -26,19 +26,23 @@ final class LibraryModel {
         let undoManager: UndoManager?
     }
 
-    @ObservationIgnored private(set) lazy var queue = Queue { [weak self] transcript in try self?.keepFileTranscription(transcript) }
+    @ObservationIgnored private(set) lazy var queue = Queue(activity: activity) { [weak self] transcript in
+        try self?.keepFileTranscription(transcript)
+    }
 
     static let supportedTypes: [UTType] = [.audiovisualContent]
 
     @ObservationIgnored private let model: ModelState
     @ObservationIgnored private let library: Library?
     @ObservationIgnored private let diarizer: FluidAudioDiarizer
+    @ObservationIgnored private let activity: InteractiveActivity
     @ObservationIgnored private let notifier = CompletionNotifier()
     nonisolated private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "library")
 
-    init(model: ModelState, diarizer: FluidAudioDiarizer) {
+    init(model: ModelState, diarizer: FluidAudioDiarizer, activity: InteractiveActivity) {
         self.model = model
         self.diarizer = diarizer
+        self.activity = activity
         var library: Library?
         do {
             // `-LibraryStorePath <path>` at launch opens another store, so a trial run never touches the real Library.
@@ -73,16 +77,15 @@ final class LibraryModel {
     func transcribe(_ urls: [URL]) {
         guard library != nil, !urls.isEmpty else { return }
         for url in urls {
-            queue.enqueue(url.lastPathComponent) { [model, diarizer] report in
+            queue.enqueue(url.lastPathComponent) { [model, diarizer] report, checkpoint in
                 Self.log.info("Transcribing \(url.lastPathComponent, privacy: .public)")
                 do {
                     guard let transcriber = try await model.readyTranscriber() else { throw ModelUnavailable() }
                     try await diarizer.prepare { report(.preparing, $0) }
                     report(.decoding, 0)
                     // FileTranscription reports 0 once decoding is done, then the Finalize pass's progress.
-                    return try await FileTranscription(transcriber: transcriber, diarizer: diarizer).run(url) {
-                        report(.finalizing, $0)
-                    }
+                    return try await FileTranscription(transcriber: transcriber, diarizer: diarizer)
+                        .run(url, progress: { report(.finalizing, $0) }, checkpoint: checkpoint)
                 } catch {
                     Self.log.error("Transcribing \(url.lastPathComponent, privacy: .public) stopped: \(error, privacy: .public)")
                     throw error
@@ -119,7 +122,7 @@ final class LibraryModel {
             return
         }
         let folder = library.folder(for: transcript.id)
-        queue.enqueue(transcript.title, work: { [model, diarizer] report in
+        queue.enqueue(transcript.title, work: { [model, diarizer] report, checkpoint in
             guard let transcriber = try await model.readyTranscriber() else { throw ModelUnavailable() }
             try await diarizer.prepare { report(.preparing, $0) }
             report(.decoding, 0)
@@ -128,7 +131,13 @@ final class LibraryModel {
                 ? [try await AudioDecoder.decode(url)]
                 : try await LiveSessionFinalizer.tracks(of: transcript, in: folder)
             return try await Finalizer(transcriber: transcriber, diarizer: diarizer)
-                .finalize(tracks: tracks, language: language, prior: transcript) { report(.finalizing, $0) }
+                .finalize(
+                    tracks: tracks,
+                    language: language,
+                    prior: transcript,
+                    progress: { report(.finalizing, $0) },
+                    checkpoint: checkpoint
+                )
         }, deliver: { [weak self] fresh in
             self?.carryCorrections(to: fresh, undoManager: undoManager)
         })
@@ -213,6 +222,47 @@ final class LibraryModel {
             Self.log.error("Exporting \(format.rawValue, privacy: .public) failed: \(error, privacy: .public)")
             failure = "Escriba couldn't export \(transcript.title): \(error.localizedDescription)"
         }
+    }
+
+    /// Writes the Transcript as a note in the Vault Target, asking first if a note is already there, then opens it in
+    /// Obsidian, or in Finder when Obsidian isn't installed or the folder isn't a vault.
+    func sendToObsidian(_ transcript: Transcript) {
+        let settings = ObsidianSettings()
+        guard let target = settings.vaultTarget else {
+            failure = "Choose a vault in Settings › Obsidian, then send \(transcript.title) again."
+            return
+        }
+        let destination = target.destination(for: transcript)
+        if case .existing(let url) = destination, !confirmReplacing(url) { return }
+        let note = ObsidianNote.render(transcript, source: ObsidianNote.Source(of: transcript), wikilinks: settings.wikilinks)
+        do {
+            try target.write(note, to: destination)
+            Self.log.info("Sent a Transcript to Obsidian at \(destination.url.path, privacy: .private)")
+        } catch {
+            Self.log.error("Sending to Obsidian failed: \(error, privacy: .public)")
+            failure = "Escriba couldn't write \(transcript.title) to \(target.folder.path): \(error.localizedDescription)"
+            return
+        }
+        guard settings.opensNote else { return }
+        let openURL = target.openURL(for: destination.url)
+        if target.isObsidianVault, NSWorkspace.shared.urlForApplication(toOpen: openURL) != nil {
+            NSWorkspace.shared.open(openURL)
+        } else {
+            NSWorkspace.shared.activateFileViewerSelecting([destination.url])
+        }
+    }
+
+    private func confirmReplacing(_ note: URL) -> Bool {
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = "Replace “\(note.lastPathComponent)”?"
+        alert.informativeText = "The note is already in your vault. Replacing it discards any changes you made to it in Obsidian."
+        alert.addButton(withTitle: "Replace")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons[0].hasDestructiveAction = true
+        // Replacing takes a click, so a Return meant for another window can't do it.
+        alert.buttons[0].keyEquivalent = ""
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     /// Path separators would make the save panel suggest a folder, so they become dashes.

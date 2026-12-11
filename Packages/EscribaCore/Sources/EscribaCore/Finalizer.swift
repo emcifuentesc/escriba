@@ -55,13 +55,15 @@ public struct Finalizer: Sendable {
     /// corrections; `Refinalization(carryingOver:to:)` carries them over afterwards.
     /// Each track's voices are its own: the same person on two tracks is two Speakers. A `.me` track is not diarized:
     /// it is the single Speaker **Me**.
-    /// `progress` gets the fraction of the work done, from 0 to 1.
+    /// `progress` gets the fraction of the work done, from 0 to 1. `checkpoint` is awaited before each chunk is
+    /// transcribed, so a caller can hold the pass there, as the Queue does while it yields to Dictation.
     @concurrent
     public func finalize(
         tracks: [AudioTrack],
         language: Language,
         prior: Transcript,
-        progress: @escaping @Sendable (Double) -> Void = { _ in }
+        progress: @escaping @Sendable (Double) -> Void = { _ in },
+        checkpoint: @escaping @Sendable () async throws -> Void = {}
     ) async throws -> Transcript {
         let meter = ProgressMeter(trackLengths: tracks.map(\.samples.count), report: progress)
         var drafts: [Draft] = []
@@ -74,12 +76,12 @@ public struct Finalizer: Sendable {
             case .diarized:
                 // Diarization runs on the Neural Engine while the transcriber has the GPU, so the two overlap.
                 async let diarizing = diarizer.diarize(track.samples) { meter.diarized(index, fraction: $0) }
-                pieces = try await transcribe(track, language: language) { meter.transcribed(index, samples: $0) }
+                pieces = try await transcribe(track, language: language, checkpoint: checkpoint) { meter.transcribed(index, samples: $0) }
                 diarization = try await diarizing
             case .me:
                 // No turns puts every word on one voice, the track's own.
                 meter.diarized(index, fraction: 1)
-                pieces = try await transcribe(track, language: language) { meter.transcribed(index, samples: $0) }
+                pieces = try await transcribe(track, language: language, checkpoint: checkpoint) { meter.transcribed(index, samples: $0) }
                 diarization = Diarization(turns: [], embeddings: [:])
             }
 
@@ -123,7 +125,12 @@ public struct Finalizer: Sendable {
         )
     }
 
-    private func transcribe(_ track: AudioTrack, language: Language, onChunk: (Int) -> Void) async throws -> [Piece] {
+    private func transcribe(
+        _ track: AudioTrack,
+        language: Language,
+        checkpoint: () async throws -> Void,
+        onChunk: (Int) -> Void
+    ) async throws -> [Piece] {
         let ranges = ChunkPlan.ranges(
             in: track.samples,
             maxLength: samples(configuration.maxChunkSeconds),
@@ -131,6 +138,7 @@ public struct Finalizer: Sendable {
         )
         var pieces: [Piece] = []
         for range in ranges {
+            try await checkpoint()
             try Task.checkCancellation()
             let transcription = try await transcriber.transcribe(Array(track.samples[range]), language: language)
             pieces.append(Piece(transcription: transcription, range: range))
