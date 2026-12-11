@@ -54,7 +54,9 @@ Losing the Sparkle private key strands installed apps: they reject updates signe
 
 ## Building on the runner
 
-GitHub's macOS runners have Xcode 26, which compiles cohere-metal's `.metal` kernels into a library instead of copying the sources the engine compiles at runtime. `scripts/release/build-app.sh` copies the sources into the app's `cohere-metal_CohereMetal.bundle` before signing, so the released app loads the model. It also signs Sparkle's nested helpers and the app inside out, with hardened runtime and a secure timestamp.
+Releases build on the `xcode-27` runner with Xcode 27.2. Xcode 26, the only Xcode on `macos-latest`, compiles cohere-metal's `.metal` kernels into a library instead of copying the sources the engine compiles at runtime, and the app then fails to load the model. `scripts/release/check-kernels.swift` resolves the kernels the way cohere-metal's `Bundle.module` does. It runs on the built app and again on the app inside the .dmg, so a build without them fails before anything is published.
+
+`scripts/release/build-app.sh` signs Sparkle's nested helpers, the resource bundles and the app inside out, with hardened runtime and a secure timestamp.
 
 To build and sign locally with the certificate in your login keychain:
 

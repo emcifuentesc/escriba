@@ -29,10 +29,17 @@ jobs:
   release:
     # Pull requests from forks get no secrets, so they can't sign.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: macos-latest
+    # Xcode 26 compiles cohere-metal's .metal kernels instead of copying the sources its engine loads, so a release
+    # needs Xcode 27 (README, Build). macos-latest only has Xcode 26.
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
 
       - name: Decide version
         id: version
@@ -145,7 +152,7 @@ jobs:
           spctl -a -vv -t exec "$mount/Escriba.app"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' \
             -c 'Print :SUFeedURL' -c 'Print :SUPublicEDKey' "$mount/Escriba.app/Contents/Info.plist"
-          ls "$mount/Escriba.app/Contents/Resources/cohere-metal_CohereMetal.bundle/"*.metal
+          swift scripts/release/check-kernels.swift "$mount/Escriba.app"
           hdiutil detach "$mount"
 
       - name: Sign update for Sparkle
