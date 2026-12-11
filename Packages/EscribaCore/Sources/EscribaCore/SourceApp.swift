@@ -122,14 +122,21 @@ enum AudioProcessList {
     }
 }
 
-/// Global-scope reads of Core Audio object properties.
+/// Reads of Core Audio object properties, in the global scope unless given another.
 enum CoreAudioProperty {
-    static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
-        AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+    static func address(
+        _ selector: AudioObjectPropertySelector,
+        scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal
+    ) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     }
 
-    static func value<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> T? {
-        var address = address(selector)
+    static func value<T>(
+        _ object: AudioObjectID,
+        _ selector: AudioObjectPropertySelector,
+        scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal
+    ) -> T? {
+        var address = address(selector, scope: scope)
         var size = UInt32(MemoryLayout<T>.size)
         let pointer = UnsafeMutablePointer<T>.allocate(capacity: 1)
         defer { pointer.deallocate() }

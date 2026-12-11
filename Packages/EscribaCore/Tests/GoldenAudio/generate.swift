@@ -1,6 +1,7 @@
 #!/usr/bin/env swift
 // Regenerates the synthetic golden-audio fixtures next to this script from the scripts below, with the system voices
-// that ship with macOS. Run from anywhere: `swift Packages/EscribaCore/Tests/GoldenAudio/generate.swift`.
+// that ship with macOS. Run from anywhere: `swift Packages/EscribaCore/Tests/GoldenAudio/generate.swift`, or name the
+// fixtures to regenerate only those: `swift Packages/EscribaCore/Tests/GoldenAudio/generate.swift echo`.
 // Each fixture is a 16 kHz mono AAC file, its expected text (`.txt`), and what the suite asserts about it (`.json`).
 // The voices change between macOS releases, so regenerated audio differs a little; rerun the suite after regenerating.
 
@@ -9,6 +10,11 @@ import Foundation
 
 let sampleRate = 16_000.0
 let directory = URL(filePath: #filePath).deletingLastPathComponent()
+let requested = Set(CommandLine.arguments.dropFirst())
+
+func isRequested(_ name: String) -> Bool {
+    requested.isEmpty || requested.contains(name)
+}
 
 struct Line {
     let voice: String
@@ -55,7 +61,7 @@ let fixtures = [
 ]
 
 /// The Echo case: what the Source App plays, and what the microphone hears, which is Me plus the Source App coming
-/// back out of the speakers, quieter and a little late.
+/// back out of the speakers, quieter and a little late. At the end Me talks over the Source App's last line.
 let echoLines = [
     Line(voice: karen, text: "Thanks for joining. Let's review the plan for the spring campaign."),
     Line(voice: daniel, text: "Sure, I have the latest results from marketing ready to share."),
@@ -64,6 +70,8 @@ let echoLines = [
     Line(voice: karen, text: "Agreed. Please send me a short summary after the call."),
 ]
 let me = daniel
+let meOverLastLine = Line(voice: daniel, text: "Of course, I will write it up tonight.")
+let meOverLastLineStart = 1.0
 let echoGain: Float = 0.3
 let echoDelay = 0.05
 
@@ -133,7 +141,7 @@ func text(_ lines: [Line]) -> String {
     lines.map(\.text).joined(separator: " ") + "\n"
 }
 
-for fixture in fixtures {
+for fixture in fixtures where isRequested(fixture.name) {
     let voices = fixture.lines.map(\.voice).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
     var samples = silence(0.3)
     var turns: [Expectations.Turn] = []
@@ -150,26 +158,38 @@ for fixture in fixtures {
     print("\(fixture.name): \(String(format: "%.1f", Double(samples.count) / sampleRate)) s, \(voices.count) voices")
 }
 
-let echo = directory.appending(path: "echo", directoryHint: .isDirectory)
-try FileManager.default.createDirectory(at: echo, withIntermediateDirectories: true)
-var source = silence(0.3)
-var microphone = silence(0.3)
-for line in echoLines {
-    let speech = try speak(line) + silence(0.6)
-    if line.voice == me {
-        source += silence(Double(speech.count) / sampleRate)
-        microphone += speech
-    } else {
-        source += speech
-        microphone += silence(Double(speech.count) / sampleRate)
+if isRequested("echo") {
+    let echo = directory.appending(path: "echo", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: echo, withIntermediateDirectories: true)
+    var source = silence(0.3)
+    var microphone = silence(0.3)
+    var lastLineStart = 0
+    for line in echoLines {
+        let speech = try speak(line) + silence(0.6)
+        if line.voice == me {
+            source += silence(Double(speech.count) / sampleRate)
+            microphone += speech
+        } else {
+            lastLineStart = source.count
+            source += speech
+            microphone += silence(Double(speech.count) / sampleRate)
+        }
     }
+    let over = try speak(meOverLastLine)
+    let overStart = lastLineStart + Int(meOverLastLineStart * sampleRate)
+    let length = max(source.count, overStart + over.count) + Int(0.6 * sampleRate)
+    source += silence(Double(length - source.count) / sampleRate)
+    microphone += silence(Double(length - microphone.count) / sampleRate)
+    for (index, sample) in over.enumerated() {
+        microphone[overStart + index] += sample
+    }
+    let delay = Int(echoDelay * sampleRate)
+    for index in delay..<microphone.count {
+        microphone[index] += echoGain * source[index - delay]
+    }
+    try writeAAC(source, to: echo.appending(path: "source-app.m4a"))
+    try writeAAC(microphone, to: echo.appending(path: "microphone.m4a"))
+    try text(echoLines.filter { $0.voice != me }).write(to: echo.appending(path: "source-app.txt"), atomically: true, encoding: .utf8)
+    try text(echoLines.filter { $0.voice == me } + [meOverLastLine]).write(to: echo.appending(path: "me.txt"), atomically: true, encoding: .utf8)
+    print("echo: \(String(format: "%.1f", Double(source.count) / sampleRate)) s, Me over the last line from \(String(format: "%.1f", Double(overStart) / sampleRate)) s")
 }
-let delay = Int(echoDelay * sampleRate)
-for index in delay..<microphone.count {
-    microphone[index] += echoGain * source[index - delay]
-}
-try writeAAC(source, to: echo.appending(path: "source-app.m4a"))
-try writeAAC(microphone, to: echo.appending(path: "microphone.m4a"))
-try text(echoLines.filter { $0.voice != me }).write(to: echo.appending(path: "source-app.txt"), atomically: true, encoding: .utf8)
-try text(echoLines.filter { $0.voice == me }).write(to: echo.appending(path: "me.txt"), atomically: true, encoding: .utf8)
-print("echo: \(String(format: "%.1f", Double(source.count) / sampleRate)) s")

@@ -5,7 +5,7 @@ import os
 import SwiftUI
 
 /// Wires the **Live Session** into the app: starting one on a Source App, pausing it, the menu bar indicator, the
-/// silence warning, and Finalize when it stops.
+/// speakers and silence warnings, and Finalize when it stops.
 @MainActor @Observable
 final class LiveSessionFeature: LiveSessionHost {
     var silenceTimeoutMinutes: Int {
@@ -22,6 +22,8 @@ final class LiveSessionFeature: LiveSessionHost {
     @ObservationIgnored private let library: LibraryModel
     @ObservationIgnored private let diarizer: FluidAudioDiarizer
     @ObservationIgnored private let warningPill = FloatingPill(heightAboveDock: 60, clickable: true)
+    @ObservationIgnored private let speakersPill = FloatingPill(heightAboveDock: 60, clickable: true)
+    @ObservationIgnored private var hidingSpeakersWarning: Task<Void, Never>?
     @ObservationIgnored private let activity: InteractiveActivity
     private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "live-session")
 
@@ -61,6 +63,24 @@ final class LiveSessionFeature: LiveSessionHost {
             silenceTimeout: .seconds(silenceTimeoutMinutes * 60),
             drafting: Drafting(voiceActivity: voiceActivity) { [model] in try await model.readyTranscriber() }
         )
+        if AudioOutputRoute.current() == .builtInSpeakers { showSpeakersWarning() }
+    }
+
+    /// On the Mac's speakers the microphone hears the Source App. Echo is kept off Me either way, so this only
+    /// suggests headphones, for a while, without stopping anything.
+    private func showSpeakersWarning() {
+        speakersPill.show(SpeakersWarning { [weak self] in self?.hideSpeakersWarning() })
+        hidingSpeakersWarning?.cancel()
+        hidingSpeakersWarning = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled else { return }
+            self?.hideSpeakersWarning()
+        }
+    }
+
+    private func hideSpeakersWarning() {
+        hidingSpeakersWarning?.cancel()
+        speakersPill.hide()
     }
 
     func pause() { runner.pause() }
@@ -69,6 +89,7 @@ final class LiveSessionFeature: LiveSessionHost {
     func keepRecording() { runner.keepRecording() }
 
     func showSilenceWarning(until: Date) {
+        hideSpeakersWarning()
         silenceWarningUntil = until
         let minutes = Int(runner.session.silenceTimeout.components.seconds / 60)
         warningPill.show(SilenceWarning(until: until, minutes: minutes) { [weak self] in self?.keepRecording() })
@@ -117,6 +138,21 @@ enum LiveSessionFeatureError: LocalizedError {
         case .noLibrary: "Escriba can't open its Library, so it has nowhere to keep the recording."
         case .noModel: "The Live Session was saved, but the speech model isn't available to Finalize it."
         }
+    }
+}
+
+/// The floating suggestion to use headphones when a Live Session starts on the Mac's speakers; clicking it dismisses it.
+private struct SpeakersWarning: View {
+    let dismiss: () -> Void
+
+    var body: some View {
+        Button(action: dismiss) {
+            HStack(spacing: 6) {
+                Image(systemName: "headphones")
+                Text("Sound is playing through the Mac's speakers. Headphones keep other voices out of your microphone.")
+            }
+        }
+        .buttonStyle(.plain)
     }
 }
 

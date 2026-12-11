@@ -6,8 +6,9 @@ import Testing
 @Suite struct MeAttributionTests {
     /// The Source App: two voices taking turns, w0–w2 then w3–w5.
     static let sourceApp = AudioTrack(samples: DiarizationTests.sixWords.track.samples, role: .diarized)
-    /// The microphone: two words, w0 at 0.5–0.9 s and w1 at 2.9–3.3 s, between and over the Source App's words.
-    static let microphone = AudioTrack(samples: SyntheticSpeech(gaps: [2]).track.samples, role: .me)
+    /// The microphone: two words the Source App never says, w10 at 0.5–0.9 s and w11 at 2.9–3.3 s, over the Source
+    /// App's words.
+    static let microphone = AudioTrack(samples: SyntheticSpeech(gaps: [2]).track.samples.map { $0 == 0 ? 0 : $0 + 0.01 }, role: .me)
 
     static func finalize(_ tracks: [AudioTrack], _ diarizer: any Diarizer) async throws -> Transcript {
         try await Finalizer(transcriber: WordSampleTranscriber(), diarizer: diarizer)
@@ -26,9 +27,21 @@ import Testing
         #expect(Set(others.compactMap(\.embedding)) == [[1], [2]])
 
         let mine = transcript.utterances.filter { $0.speaker == me.id }
-        #expect(mine.map(\.text) == ["w0", "w1"])
+        #expect(mine.map(\.text) == ["w10", "w11"])
         #expect(transcript.utterances.filter { $0.speaker != me.id }.map(\.text) == ["w0 w1 w2", "w3 w4 w5"])
         #expect(transcript.utterances.map(\.start) == transcript.utterances.map(\.start).sorted())
+    }
+
+    /// The microphone hears the Source App's six words, then Me says w6: only w6 is Me's.
+    @Test func theSourceAppHeardByTheMicrophoneIsNotMe() async throws {
+        let echoThenMe = AudioTrack(samples: SyntheticSpeech(gaps: [0.2, 0.2, 0.2, 0.2, 0.2, 0.5]).track.samples, role: .me)
+
+        let transcript = try await Self.finalize([echoThenMe, Self.sourceApp], OneVoiceDiarizer())
+
+        let me = try #require(transcript.speakers.first { $0.role == .me })
+        #expect(transcript.utterances.filter { $0.speaker == me.id }.map(\.text) == ["w6"])
+        #expect(transcript.utterances.filter { $0.speaker != me.id }.map(\.text) == ["w0 w1 w2 w3 w4 w5"])
+        #expect(transcript.speakers.map(\.name) == ["Speaker 1", "Me"])
     }
 
     @Test func onlyTheSourceAppTrackIsDiarized() async throws {
@@ -76,7 +89,7 @@ import Testing
             .run(recorded, folder: folder)
 
         let me = try #require(transcript.speakers.first { $0.name == "Me" })
-        #expect(transcript.utterances.filter { $0.speaker == me.id }.map(\.text) == ["w0", "w1"])
+        #expect(transcript.utterances.filter { $0.speaker == me.id }.map(\.text) == ["w10", "w11"])
         #expect(transcript.utterances.filter { $0.speaker != me.id }.map(\.text) == ["w0 w1 w2 w3 w4 w5"])
         let mix = try await AudioDecoder.decode(folder.appending(path: Library.liveSessionMixFileName))
         #expect(mix.samples.count == max(Self.microphone.samples.count, Self.sourceApp.samples.count))

@@ -4,7 +4,8 @@ import Testing
 @testable import EscribaCore
 
 /// Tone is speech and silence is not, by a fake detector with 0.1 s frames. The fake transcriber names how many samples
-/// it got and returns nothing for a quiet tone, as the engine does for silence.
+/// it got, hears the Source App's softer tone as a different word than Me's, and returns nothing for a quiet tone, as
+/// the engine does for silence.
 struct LiveDraftTests {
     static func tone(_ seconds: Double, amplitude: Float = 0.5) -> [Float] {
         (0..<Int(seconds * 16_000)).map { amplitude * sin(Float($0) * 2 * .pi * 440 / 16_000) }
@@ -22,6 +23,10 @@ struct LiveDraftTests {
         }
     }
 
+    static func sourceAppTone(_ seconds: Double) -> [Float] {
+        tone(seconds, amplitude: 0.3)
+    }
+
     static func emptyDraft() -> Transcript {
         Transcript(title: "Draft", language: .spanish, speakers: [LiveDraft.me])
     }
@@ -34,11 +39,11 @@ struct LiveDraftTests {
             updates.withLock { $0.append(update) }
         }
 
-        Self.play(microphone: Self.tone(2), sourceApp: Self.silence(0.3) + Self.tone(1.5), into: draft)
+        Self.play(microphone: Self.tone(2), sourceApp: Self.silence(0.3) + Self.sourceAppTone(1.5), into: draft)
         draft.pause()
         Self.play(
             microphone: Self.tone(1) + Self.silence(1),
-            sourceApp: Self.tone(1) + Self.silence(1) + Self.tone(0.5, amplitude: 0.05) + Self.silence(1) + Self.tone(1),
+            sourceApp: Self.sourceAppTone(1) + Self.silence(1) + Self.tone(0.5, amplitude: 0.05) + Self.silence(1) + Self.sourceAppTone(1),
             into: draft
         )
         let transcript = await draft.finish()
@@ -58,9 +63,9 @@ struct LiveDraftTests {
             [2, 84_800, 104_000],
         ])
         #expect(transcript.speakers == [LiveDraft.me, LiveDraft.sourceAppSpeaker])
-        #expect(transcript.utterances.map(\.text).allSatisfy { $0.hasPrefix("heard") })
-        #expect(transcript.utterances[0].words == [TimedWord(text: "heard", start: 0.1, end: 0.2)])
-        #expect(transcript.utterances[2].words == [TimedWord(text: "heard", start: 2.1, end: 2.2)])
+        #expect(transcript.utterances.map(\.text).allSatisfy { $0.hasPrefix("heard") || $0.hasPrefix("overheard") })
+        let me = transcript.utterances.filter { $0.speaker == LiveDraft.me.id }
+        #expect(me.map(\.words) == [[TimedWord(text: "heard", start: 0.1, end: 0.2)], [TimedWord(text: "heard", start: 2.1, end: 2.2)]])
         #expect(transcriber.calls.withLock(\.self).languages == [.spanish])
         #expect(transcriber.calls.withLock(\.self).mostAtOnce == 1)
         #expect(detector.listeners.load(ordering: .relaxed) == 4)
@@ -77,6 +82,20 @@ struct LiveDraftTests {
 
         var corrected = transcript
         #expect(throws: CorrectionError.draft) { try corrected.rename(speaker: 1, label: "Ana") }
+    }
+
+    /// The microphone's second tone is the Source App's coming back out of the speakers: the same word at the same time.
+    @Test func echoOfTheSourceAppNeverReachesMe() async throws {
+        let updates = Mutex<[LiveDraft.Update]>([])
+        let draft = LiveDraft(Drafting(voiceActivity: ToneDetector(), transcriber: { NumberingTranscriber() }), draft: Self.emptyDraft()) { update in
+            updates.withLock { $0.append(update) }
+        }
+        let sourceApp = Self.silence(2) + Self.sourceAppTone(1) + Self.silence(1)
+        Self.play(microphone: Self.tone(1) + Self.silence(1) + Self.sourceAppTone(1) + Self.silence(1), sourceApp: sourceApp, into: draft)
+        let transcript = await draft.finish()
+
+        #expect(transcript.utterances.map { [$0.speaker, Int($0.start * 16_000)] } == [[1, 0], [2, 28_800]])
+        #expect(updates.withLock(\.self).last?.draft == transcript)
     }
 
     @Test func withoutATranscriberTheSessionGoesWithoutADraft() async {
@@ -125,6 +144,7 @@ final class NumberingTranscriber: Transcriber {
         try await Task.sleep(for: .milliseconds(5))
         calls.withLock { $0.inFlight -= 1 }
         guard (samples.map(abs).max() ?? 0) > 0.1 else { return Transcription(text: " ", words: []) }
-        return Transcription(text: "heard \(samples.count)", words: [TimedWord(text: "heard", start: 0.1, end: 0.2)])
+        let word = (samples.map(abs).max() ?? 0) > 0.4 ? "heard" : "overheard"
+        return Transcription(text: "\(word) \(samples.count)", words: [TimedWord(text: word, start: 0.1, end: 0.2)])
     }
 }

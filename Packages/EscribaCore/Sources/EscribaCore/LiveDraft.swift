@@ -16,12 +16,14 @@ public struct Drafting: Sendable {
 
 /// Builds the Draft Transcript of a running Live Session. Each track is cut into Utterances as it is heard, and each
 /// Utterance is transcribed when it ends, one at a time across both tracks, so the GPU is idle between Utterances.
-/// The microphone's Utterances are **Me**'s; the Source App's go to one temporary Speaker until Finalize.
+/// The microphone's Utterances are **Me**'s, less any **Echo** of the Source App's; the Source App's go to one
+/// temporary Speaker until Finalize.
 /// If the voice activity model or the transcriber can't be had, the session goes on without a draft.
 final class LiveDraft: Sendable {
     /// An Utterance that joined the Draft Transcript.
     struct Update: Sendable {
         let draft: Transcript
+        /// As heard: Echo of the Source App may have taken part of a microphone Utterance out of `draft`.
         let utterance: Utterance
         /// How long after its speech ended the Utterance arrived; nil when a pause or Stop ended it.
         let latency: Duration?
@@ -113,6 +115,9 @@ final class LiveDraft: Sendable {
         deliver: @Sendable (Update) async -> Void
     ) async -> Transcript {
         var draft = draft
+        // Me's Utterances as heard, before the Echo of the Source App's is taken out of them.
+        var heardByMicrophone = draft.utterances.filter { $0.speaker == Self.me.id }
+        var heardFromSourceApp = draft.utterances.filter { $0.speaker != Self.me.id }
         let transcriber: any Transcriber
         do {
             guard let resolved = try await drafting.transcriber() else {
@@ -142,7 +147,15 @@ final class LiveDraft: Sendable {
                 text: text,
                 words: transcription.words.map { TimedWord(text: $0.text, start: $0.start + start, end: $0.end + start) }
             )
-            draft.insertDraft(utterance, by: spoken.speaker)
+            let previous = draft
+            if spoken.speaker.role == .me {
+                heardByMicrophone.append(utterance)
+            } else {
+                heardFromSourceApp.append(utterance)
+                draft.insertDraft(utterance, by: spoken.speaker)
+            }
+            draft.replaceDraftUtterances(of: Self.me, with: EchoFilter.removingEcho(from: heardByMicrophone, system: heardFromSourceApp))
+            guard draft != previous else { continue }
             await deliver(Update(draft: draft, utterance: utterance, latency: spoken.speechEnded.map { .now - $0 }))
         }
         return draft

@@ -1,4 +1,5 @@
 @preconcurrency import AVFAudio
+import os
 import Synchronization
 
 /// Records the microphone between `start` and `stop`.
@@ -32,12 +33,27 @@ public final class MicrophoneCapture: AudioCapture {
 @MainActor
 public final class MicrophoneStream {
     private let engine = AVAudioEngine()
+    private let voiceProcessing: Bool
 
-    public init() {}
+    /// With `voiceProcessing`, Apple's voice processing cancels the echo of what the Mac plays from the microphone,
+    /// with as little ducking of other apps' sound as it allows. Where it can't be turned on, the microphone records
+    /// without it. A Live Session doesn't use it: it takes a second to start and still ducks the Source App's sound,
+    /// by 10 dB or more in its own track (`Golden.LiveSessionCapture.voiceProcessingAndTheSourceAppTap`).
+    public init(voiceProcessing: Bool = false) {
+        self.voiceProcessing = voiceProcessing
+    }
 
     /// `onSamples` runs on the audio thread with each converted buffer.
     public func start(onSamples: @escaping @Sendable ([Float]) -> Void) throws {
         let input = engine.inputNode
+        if voiceProcessing, !input.isVoiceProcessingEnabled {
+            do {
+                try input.setVoiceProcessingEnabled(true)
+                input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
+            } catch {
+                Self.log.error("Recording the microphone without voice processing: \(error, privacy: .public)")
+            }
+        }
         let inputFormat = input.outputFormat(forBus: 0)
         guard let resampler = MonoResampler(from: inputFormat) else {
             throw MicrophoneCaptureError.unsupportedFormat(inputFormat.description)
@@ -56,6 +72,8 @@ public final class MicrophoneStream {
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
     }
+
+    private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "microphone")
 
     /// Built outside the main actor so the block doesn't inherit its isolation; the audio thread calls it.
     private nonisolated static func tap(_ resampler: MonoResampler, _ onSamples: @escaping @Sendable ([Float]) -> Void) -> AVAudioNodeTapBlock {

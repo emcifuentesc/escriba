@@ -60,6 +60,12 @@ public struct Transcript: Sendable, Equatable, Identifiable, Codable {
         if self.speaker(speaker.id) == nil { speakers.append(speaker) }
         utterances.insert(utterance, at: utterances.firstIndex { $0.start > utterance.start } ?? utterances.endIndex)
     }
+
+    /// Replaces every Utterance of `speaker` in a Draft Transcript, keeping start order.
+    mutating func replaceDraftUtterances(of speaker: Speaker, with replacement: [Utterance]) {
+        utterances.removeAll { $0.speaker == speaker.id }
+        for utterance in replacement { insertDraft(utterance, by: speaker) }
+    }
 }
 
 /// One distinct voice within a single Transcript.
