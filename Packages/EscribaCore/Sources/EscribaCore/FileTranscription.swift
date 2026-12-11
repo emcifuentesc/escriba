@@ -8,12 +8,14 @@ public struct FileTranscription: Sendable {
         finalizer = Finalizer(transcriber: transcriber, diarizer: diarizer)
     }
 
-    /// `progress` gets 0 once decoding is done, then the fraction of the Finalize pass done, up to 1.
+    /// `progress` gets 0 once decoding is done, then the fraction of the Finalize pass done, up to 1. `checkpoint`
+    /// is the Finalize pass's, awaited before each chunk.
     @concurrent
     public func run(
         _ url: URL,
         language: Language = .auto,
-        progress: @escaping @Sendable (Double) -> Void = { _ in }
+        progress: @escaping @Sendable (Double) -> Void = { _ in },
+        checkpoint: @escaping @Sendable () async throws -> Void = {}
     ) async throws -> Transcript {
         let track = try await AudioDecoder.decode(url)
         progress(0)
@@ -22,6 +24,6 @@ public struct FileTranscription: Sendable {
             language: language,
             originalFileBookmark: try OriginalFile.bookmark(url)
         )
-        return try await finalizer.finalize(tracks: [track], language: language, prior: prior, progress: progress)
+        return try await finalizer.finalize(tracks: [track], language: language, prior: prior, progress: progress, checkpoint: checkpoint)
     }
 }

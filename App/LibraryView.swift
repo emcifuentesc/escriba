@@ -96,7 +96,7 @@ private struct QueueSection: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(queue.items) { item in
-                        QueueRow(item: item) { queue.cancel(item.id) }
+                        QueueRow(item: item, activity: queue.activity) { queue.cancel(item.id) }
                     }
                 }
             }
@@ -110,6 +110,7 @@ private struct QueueSection: View {
 
 private struct QueueRow: View {
     let item: QueueItem
+    let activity: InteractiveActivity
     let cancel: () -> Void
 
     var body: some View {
@@ -137,6 +138,9 @@ private struct QueueRow: View {
             case .running(let phase, let progress):
                 ProgressView(value: progress)
                 status("\(phase.title) · \(progress.formatted(.percent.precision(.fractionLength(0))))")
+            case .paused(_, let progress):
+                ProgressView(value: progress)
+                status(activity.claims.contains(.liveSession) ? "Paused for Live Session" : "Paused for Dictation")
             case .finished:
                 Label("Done", systemImage: "checkmark.circle.fill")
                     .font(.caption2)
@@ -160,7 +164,7 @@ private struct QueueRow: View {
 private extension QueueItem {
     var isCancellable: Bool {
         switch state {
-        case .queued, .running: true
+        case .queued, .running, .paused: true
         case .finished, .failed, .cancelled: false
         }
     }
