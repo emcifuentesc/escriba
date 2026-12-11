@@ -12,6 +12,8 @@ public struct Transcript: Sendable, Equatable, Identifiable, Codable {
     public var utterances: [Utterance]
     /// Bookmark to the **Original File** of a File Transcription; the Library never copies it.
     public let originalFileBookmark: Data?
+    /// The recorded tracks of a Live Session, kept in the Library. Empty for a File Transcription.
+    public let libraryTracks: [LibraryTrack]
 
     public init(
         id: UUID = UUID(),
@@ -20,7 +22,8 @@ public struct Transcript: Sendable, Equatable, Identifiable, Codable {
         language: Language,
         speakers: [Speaker] = [],
         utterances: [Utterance] = [],
-        originalFileBookmark: Data? = nil
+        originalFileBookmark: Data? = nil,
+        libraryTracks: [LibraryTrack] = []
     ) {
         self.id = id
         self.title = title
@@ -29,6 +32,7 @@ public struct Transcript: Sendable, Equatable, Identifiable, Codable {
         self.speakers = speakers
         self.utterances = utterances
         self.originalFileBookmark = originalFileBookmark
+        self.libraryTracks = libraryTracks
     }
 
     public var duration: TimeInterval { utterances.last?.end ?? 0 }
@@ -52,6 +56,9 @@ public struct Speaker: Sendable, Equatable, Identifiable, Codable {
         self.embedding = embedding
     }
 
+    /// The **Speaker Label** Finalize gives the microphone track of a Live Session.
+    public static let meLabel = "Me"
+
     public var name: String { label ?? "Speaker \(id)" }
 }
 
@@ -71,5 +78,16 @@ public struct Utterance: Sendable, Equatable, Codable {
         self.end = end
         self.text = text
         self.words = words
+    }
+}
+
+/// One track of a Live Session, stored in the Library's folder for its Transcript (`Library.folder(for:)`).
+public struct LibraryTrack: Sendable, Equatable, Codable {
+    public let role: AudioTrack.Role
+    public let fileName: String
+
+    public init(role: AudioTrack.Role, fileName: String) {
+        self.role = role
+        self.fileName = fileName
     }
 }

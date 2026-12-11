@@ -5,11 +5,21 @@ import Synchronization
 public struct AudioTrack: Sendable {
     public static let sampleRate = 16_000.0
 
+    /// Whose voices a track holds, which decides how Finalize finds its Speakers.
+    public enum Role: String, Sendable, Codable {
+        /// Anyone: diarization finds the Speakers. A file, or the Source App side of a Live Session.
+        case diarized
+        /// The microphone of a Live Session: all of it is **Me**, never diarized.
+        case me
+    }
+
     /// 16 kHz mono in [-1, 1).
     public let samples: [Float]
+    public let role: Role
 
-    public init(samples: [Float]) {
+    public init(samples: [Float], role: Role = .diarized) {
         self.samples = samples
+        self.role = role
     }
 }
 
@@ -40,9 +50,10 @@ public struct Finalizer: Sendable {
         self.configuration = configuration
     }
 
-    /// Transcribes and diarizes every track and returns `prior` (which supplies the id, title, creation date and
-    /// Original File) with its Speakers and Utterances replaced, recorded in `language`.
-    /// Each track's voices are its own: the same person on two tracks is two Speakers.
+    /// Transcribes and diarizes every track and returns `prior` (which supplies the id, title, creation date,
+    /// Original File and Library tracks) with its Speakers and Utterances replaced, recorded in `language`.
+    /// Each track's voices are its own: the same person on two tracks is two Speakers. A `.me` track is not diarized:
+    /// it is the single Speaker **Me**.
     /// `progress` gets the fraction of the work done, from 0 to 1.
     @concurrent
     public func finalize(
@@ -56,10 +67,20 @@ public struct Finalizer: Sendable {
         var embeddings: [Voice: [Float]] = [:]
 
         for (index, track) in tracks.enumerated() {
-            // Diarization runs on the Neural Engine while the transcriber has the GPU, so the two overlap.
-            async let diarizing = diarizer.diarize(track.samples) { meter.diarized(index, fraction: $0) }
-            let pieces = try await transcribe(track, language: language) { meter.transcribed(index, samples: $0) }
-            let diarization = try await diarizing
+            let diarization: Diarization
+            let pieces: [Piece]
+            switch track.role {
+            case .diarized:
+                // Diarization runs on the Neural Engine while the transcriber has the GPU, so the two overlap.
+                async let diarizing = diarizer.diarize(track.samples) { meter.diarized(index, fraction: $0) }
+                pieces = try await transcribe(track, language: language) { meter.transcribed(index, samples: $0) }
+                diarization = try await diarizing
+            case .me:
+                // No turns puts every word on one voice, the track's own.
+                meter.diarized(index, fraction: 1)
+                pieces = try await transcribe(track, language: language) { meter.transcribed(index, samples: $0) }
+                diarization = Diarization(turns: [], embeddings: [:])
+            }
 
             let turns = diarization.turns.sorted { ($0.start, $0.end, $0.speakerKey) < ($1.start, $1.end, $1.speakerKey) }
             drafts += group(pieces) { start, end in
@@ -73,14 +94,20 @@ public struct Finalizer: Sendable {
         drafts.sort { ($0.start, $0.voice.track) < ($1.start, $1.voice.track) }
         var speakers: [Speaker] = []
         var ids: [Voice: Speaker.ID] = [:]
+        func speaker(for voice: Voice) -> Speaker.ID {
+            if let id = ids[voice] { return id }
+            let isMe = tracks[voice.track].role == .me
+            let speaker = Speaker(id: speakers.count + 1, label: isMe ? Speaker.meLabel : nil, embedding: embeddings[voice])
+            speakers.append(speaker)
+            ids[voice] = speaker.id
+            return speaker.id
+        }
         let utterances = drafts.map { draft in
-            let id = ids[draft.voice] ?? {
-                let speaker = Speaker(id: speakers.count + 1, embedding: embeddings[draft.voice])
-                speakers.append(speaker)
-                ids[draft.voice] = speaker.id
-                return speaker.id
-            }()
-            return Utterance(speaker: id, start: draft.start, end: draft.end, text: draft.text, words: draft.words)
+            Utterance(speaker: speaker(for: draft.voice), start: draft.start, end: draft.end, text: draft.text, words: draft.words)
+        }
+        // A Live Session's Transcript always includes Me, even when the microphone heard nothing.
+        for index in tracks.indices where tracks[index].role == .me {
+            _ = speaker(for: Voice(track: index, key: nil))
         }
 
         return Transcript(
@@ -90,7 +117,8 @@ public struct Finalizer: Sendable {
             language: language,
             speakers: speakers,
             utterances: utterances,
-            originalFileBookmark: prior.originalFileBookmark
+            originalFileBookmark: prior.originalFileBookmark,
+            libraryTracks: prior.libraryTracks
         )
     }
 

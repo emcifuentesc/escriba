@@ -99,6 +99,19 @@ final class LibraryModel {
         }
     }
 
+    /// Where a Live Session records; nil when the Library couldn't be opened.
+    func liveSessionFolder(for id: Transcript.ID) -> URL? {
+        library?.folder(for: id)
+    }
+
+    /// Keeps a Live Session's Transcript, replacing an earlier version with the same id, and selects it.
+    func keep(_ transcript: Transcript) throws {
+        guard let library else { return }
+        try library.save(transcript)
+        transcripts = try library.transcripts()
+        selection = transcript.id
+    }
+
     func delete(_ id: Transcript.ID) {
         guard let library else { return }
         do {

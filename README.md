@@ -63,6 +63,16 @@ The microphone test records 2 s from the default input and needs microphone acce
 ESCRIBA_MIC_TEST=1 swift test --filter MicrophoneCaptureTests
 ```
 
+The Live Session test plays an English clip with `afplay`, taps it as the Source App, and has `say` speak in another process meanwhile. It checks that the Source App track transcribes like the clip and holds none of `say`'s words, then Finalizes both tracks with the microphone as Me. It plays sound aloud and needs System Audio Recording and Microphone access for the terminal:
+
+```sh
+ESCRIBA_MODEL_FOLDER=/path/to/bundle ESCRIBA_LIVE_SESSION_CLIP=/path/to/clip.wav swift test --filter LiveSessionCaptureTests
+```
+
+## Live Session
+
+Choose Start Live Session… from the menu, pick the Source App (apps playing sound are listed first) and the language, and start. Escriba records only that app's sound, plus your microphone, each to its own file in the Library as it goes. A browser is captured as a whole, every tab included. The language is pre-filled from the Active Language and stays fixed for the session. While recording, the menu bar icon turns into a record symbol with the elapsed time. Stop Live Session in the menu Finalizes the recording: your microphone is always Me, and the Source App's voices are diarized into Speakers. A Live Session needs Microphone and System Audio Recording access.
+
 ## Dictation
 
 Hold Right Option, speak, and let go: the text is pasted at the cursor of the app you're in, and your clipboard is put back afterwards. To dictate without holding the key, double-tap it, speak, and tap it once more to finish. Change the key in Settings. Dictation needs Microphone and Accessibility access and a loaded model.

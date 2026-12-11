@@ -1,0 +1,121 @@
+import AppKit
+import EscribaCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Starts a Live Session: the Source App to capture and the language, fixed for the whole session.
+struct LiveSessionWindow: View {
+    static let windowID = "live-session"
+
+    @Environment(LiveSessionFeature.self) private var liveSession
+    @Environment(LanguageFeature.self) private var activeLanguage
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
+    @State private var apps: [SourceApp] = []
+    @State private var selection: SourceApp.ID?
+    @State private var language: Language = .auto
+    @State private var failure: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Start a Live Session").font(.title2.bold())
+                Text("Escriba records the app your meeting is in and your microphone, then transcribes both when you stop.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Source App").font(.headline)
+                List(apps, selection: $selection) { app in
+                    SourceAppRow(app: app)
+                }
+                .frame(height: 220)
+                Text("Only this app's sound is recorded. Browsers are captured as a whole: sound from every tab is recorded.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Language", selection: $language) {
+                    ForEach(Language.allCases, id: \.self) { language in
+                        Text(language.name).tag(language)
+                    }
+                }
+                Text("The language stays fixed for the whole session, even if you switch the Dictation language.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if !liveSession.missingPermissions.isEmpty {
+                HStack {
+                    Label(
+                        "A Live Session needs \(liveSession.missingPermissions.map(\.title).formatted(.list(type: .and))).",
+                        systemImage: "exclamationmark.triangle"
+                    )
+                    Spacer()
+                    Button("Set Up Permissions…") {
+                        openWindow(id: PermissionSetupView.windowID)
+                    }
+                }
+            }
+            if let failure {
+                Label(failure, systemImage: "exclamationmark.octagon").foregroundStyle(.red)
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Start") { start() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(selectedApp == nil || !liveSession.missingPermissions.isEmpty)
+            }
+        }
+        .padding(24)
+        .frame(width: 480)
+        .onAppear {
+            language = activeLanguage.active.language
+            failure = nil
+            liveSession.permissions.refresh()
+            NSApp.activate()
+        }
+        .task {
+            while !Task.isCancelled {
+                apps = SourceAppCatalog.running()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    private var selectedApp: SourceApp? { apps.first { $0.id == selection } }
+
+    private func start() {
+        guard let app = selectedApp else { return }
+        do {
+            try liveSession.start(app, language: language)
+            dismiss()
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+}
+
+private struct SourceAppRow: View {
+    let app: SourceApp
+
+    var body: some View {
+        HStack {
+            Image(nsImage: NSRunningApplication(processIdentifier: app.id)?.icon ?? NSWorkspace.shared.icon(for: .unixExecutable))
+                .resizable()
+                .frame(width: 20, height: 20)
+            Text(app.name)
+            Spacer()
+            if app.isPlaying {
+                Label("Playing", systemImage: "speaker.wave.2.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
