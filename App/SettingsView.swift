@@ -30,6 +30,7 @@ struct SettingsView: View {
             DictationSettingsSection()
             LanguageSettingsSection()
             LiveSessionSettingsSection()
+            ObsidianSettingsSection()
         }
         .formStyle(.grouped)
         .frame(width: 520)

@@ -215,6 +215,47 @@ final class LibraryModel {
         }
     }
 
+    /// Writes the Transcript as a note in the Vault Target, asking first if a note is already there, then opens it in
+    /// Obsidian, or in Finder when Obsidian isn't installed or the folder isn't a vault.
+    func sendToObsidian(_ transcript: Transcript) {
+        let settings = ObsidianSettings()
+        guard let target = settings.vaultTarget else {
+            failure = "Choose a vault in Settings › Obsidian, then send \(transcript.title) again."
+            return
+        }
+        let destination = target.destination(for: transcript)
+        if case .existing(let url) = destination, !confirmReplacing(url) { return }
+        let note = ObsidianNote.render(transcript, source: ObsidianNote.Source(of: transcript), wikilinks: settings.wikilinks)
+        do {
+            try target.write(note, to: destination)
+            Self.log.info("Sent a Transcript to Obsidian at \(destination.url.path, privacy: .private)")
+        } catch {
+            Self.log.error("Sending to Obsidian failed: \(error, privacy: .public)")
+            failure = "Escriba couldn't write \(transcript.title) to \(target.folder.path): \(error.localizedDescription)"
+            return
+        }
+        guard settings.opensNote else { return }
+        let openURL = target.openURL(for: destination.url)
+        if target.isObsidianVault, NSWorkspace.shared.urlForApplication(toOpen: openURL) != nil {
+            NSWorkspace.shared.open(openURL)
+        } else {
+            NSWorkspace.shared.activateFileViewerSelecting([destination.url])
+        }
+    }
+
+    private func confirmReplacing(_ note: URL) -> Bool {
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = "Replace “\(note.lastPathComponent)”?"
+        alert.informativeText = "The note is already in your vault. Replacing it discards any changes you made to it in Obsidian."
+        alert.addButton(withTitle: "Replace")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons[0].hasDestructiveAction = true
+        // Replacing takes a click, so a Return meant for another window can't do it.
+        alert.buttons[0].keyEquivalent = ""
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     /// Path separators would make the save panel suggest a folder, so they become dashes.
     private static func fileName(for title: String) -> String {
         let name = title.replacing(/[\/:]/, with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
