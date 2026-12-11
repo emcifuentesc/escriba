@@ -105,6 +105,56 @@ import Testing
         #expect(try library.transcripts() == [keep])
     }
 
+    @Test func aRenameIsTrimmedAndSurvivesReopeningTheStore() throws {
+        var transcript = Self.transcript(title: "meeting.m4a", createdAt: .now)
+        transcript.speakers[0].label = "Ana"
+        do {
+            let library = try Library(storeURL: storeURL)
+            try library.save(transcript)
+            #expect(try library.rename(transcript.id, to: "  Reunión con Ana \n") == "Reunión con Ana")
+        }
+
+        let reopened = try Library(storeURL: storeURL)
+
+        transcript.title = "Reunión con Ana"
+        #expect(try reopened.transcripts() == [transcript])
+    }
+
+    @Test func aBlankRenameOrAnUnknownTranscriptChangesNothing() throws {
+        let library = try Library(storeURL: storeURL)
+        let transcript = Self.transcript(title: "Weekly sync", createdAt: .now)
+        try library.save(transcript)
+
+        #expect(try library.rename(transcript.id, to: "   ") == nil)
+        #expect(try library.rename(UUID(), to: "Ghost") == nil)
+
+        #expect(try library.transcripts() == [transcript])
+    }
+
+    @Test func deletingAFileTranscriptionNeverTouchesItsOriginalFile() throws {
+        let original = storeURL.deletingLastPathComponent().appending(path: "meeting.m4a")
+        try FileManager.default.createDirectory(at: original.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("audio".utf8).write(to: original)
+        let library = try Library(storeURL: storeURL)
+        let transcript = Transcript(title: "Meeting", language: .spanish, originalFileBookmark: try OriginalFile.bookmark(original))
+        try library.save(transcript)
+
+        try library.delete(transcript.id)
+
+        #expect(try library.transcripts().isEmpty)
+        #expect(try Data(contentsOf: original) == Data("audio".utf8))
+    }
+
+    @Test func deletingALiveSessionWhoseAudioIsAlreadyGoneSucceeds() throws {
+        let library = try Library(storeURL: storeURL)
+        let session = Transcript(title: "Weekly sync", language: .english, libraryTracks: [LibraryTrack(role: .me, fileName: "Microphone.caf")])
+        try library.save(session)
+
+        try library.delete(session.id)
+
+        #expect(try library.transcripts().isEmpty)
+    }
+
     @Test func aLiveSessionKeepsItsTracksAndDeletingItRemovesThem() throws {
         let tracks = [LibraryTrack(role: .me, fileName: "Microphone.caf"), LibraryTrack(role: .diarized, fileName: "Zoom.caf")]
         let session = Transcript(title: "Weekly sync", language: .english, libraryTracks: tracks)
