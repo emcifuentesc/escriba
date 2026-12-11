@@ -45,7 +45,10 @@ struct LibraryView: View {
             }
         } detail: {
             if let id = library.selection, let transcript = library.transcripts.first(where: { $0.id == id }) {
+                // A fresh view per Transcript. Reusing one carried the previous Transcript's scroll position into the
+                // new one's lazy rows, and layout never settled until AppKit crashed.
                 TranscriptView(transcript: transcript)
+                    .id(transcript.id)
             } else {
                 ContentUnavailableView(
                     library.transcripts.isEmpty ? "No Transcripts" : "No Transcript Selected",

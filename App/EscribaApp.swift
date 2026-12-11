@@ -158,9 +158,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
            let transcript = library.transcripts.first(where: { $0.id == id }) {
             library.sendToObsidian(transcript)
         }
-        // `-SelectTranscript <Transcript id>` at launch opens the Library on it, so a trial run can show it without clicking.
-        if let id = UserDefaults.standard.string(forKey: "SelectTranscript").flatMap(UUID.init(uuidString:)) {
-            library.show(id)
+        // `-SelectTranscript <id>[,<id>…]` at launch opens the Library on the first and moves to each next one every
+        // 3 s, so a trial run can show Transcripts, and switch between them, without clicking.
+        let ids = (UserDefaults.standard.string(forKey: "SelectTranscript") ?? "")
+            .split(separator: ",").compactMap { UUID(uuidString: String($0)) }
+        if !ids.isEmpty {
+            Task { [library] in
+                for (index, id) in ids.enumerated() {
+                    if index > 0 { try? await Task.sleep(for: .seconds(3)) }
+                    library.show(id)
+                }
+            }
         }
     }
 
