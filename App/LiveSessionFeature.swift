@@ -275,8 +275,10 @@ struct LiveSessionMenuBarLabel: View {
         }
     }
 
+    /// Whole seconds, so the clock never skips one when a tick lands just past half a second.
     private func clock(_ duration: Duration) -> String {
-        duration.formatted(.time(pattern: duration >= .seconds(3600) ? .hourMinuteSecond : .minuteSecond))
+        let seconds = Duration.seconds(duration.components.seconds)
+        return seconds.formatted(.time(pattern: seconds >= .seconds(3600) ? .hourMinuteSecond : .minuteSecond))
     }
 }
 
