@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TranscriptView: View {
     let transcript: Transcript
+    @Environment(LibraryModel.self) private var library
 
     var body: some View {
         ScrollView {
@@ -21,6 +22,14 @@ struct TranscriptView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle(transcript.title)
+        .toolbar {
+            Menu("Export", systemImage: "square.and.arrow.up") {
+                ForEach(ExportFormat.allCases, id: \.self) { format in
+                    Button("\(format.displayName)…") { library.export(transcript, as: format) }
+                }
+            }
+            .help("Export this Transcript to a file")
+        }
     }
 
     private var header: some View {
