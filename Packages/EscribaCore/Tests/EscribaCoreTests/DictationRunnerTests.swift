@@ -8,10 +8,25 @@ struct DictationRunnerTests {
     private let inserter = RecordingInserter()
     private let indicator = FakeIndicator()
     private let transcriber = FakeTranscriber(text: "Hello there.")
+    private let clock = ManualClock()
 
-    private func runner(transcriber: (any Transcriber)? = nil) -> DictationRunner {
+    private func runner(transcriber: (any Transcriber)? = nil, language: Language = .english) -> DictationRunner {
         let model = transcriber ?? self.transcriber
-        return DictationRunner(capture: capture, inserter: inserter, indicator: indicator, transcriber: { model })
+        return DictationRunner(
+            capture: capture,
+            inserter: inserter,
+            indicator: indicator,
+            transcriber: { model },
+            activeLanguage: { language },
+            now: { [clock] in clock.now }
+        )
+    }
+
+    /// Presses and releases the hotkey `held` apart.
+    private func press(_ runner: DictationRunner, for held: Duration = .seconds(1)) {
+        runner.handle(.hotkeyDown)
+        clock.advance(held)
+        runner.handle(.hotkeyUp)
     }
 
     @Test func holdSpeakReleaseInsertsTheTranscription() async {
@@ -20,8 +35,9 @@ struct DictationRunnerTests {
 
         runner.handle(.hotkeyDown)
         #expect(capture.isRecording)
-        #expect(indicator.isVisible)
+        #expect(indicator.style == .holding)
 
+        clock.advance(.seconds(1))
         runner.handle(.hotkeyUp)
         #expect(!capture.isRecording)
         #expect(!indicator.isVisible)
@@ -37,15 +53,14 @@ struct DictationRunnerTests {
         let runner = runner()
         capture.recording = Array(repeating: 0.1, count: 16_000)
 
-        runner.handle(.hotkeyDown)
-        runner.handle(.hotkeyUp)
+        press(runner)
         await runner.waitForTranscription()
 
         #expect(await transcriber.warmth == [.start, .stop])
     }
 
     @Test func pressIsIgnoredUntilTheModelIsLoaded() {
-        let runner = DictationRunner(capture: capture, inserter: inserter, indicator: indicator, transcriber: { nil })
+        let runner = DictationRunner(capture: capture, inserter: inserter, indicator: indicator, transcriber: { nil }, activeLanguage: { .english })
 
         runner.handle(.hotkeyDown)
 
@@ -58,8 +73,7 @@ struct DictationRunnerTests {
         let runner = runner()
         capture.recording = Array(repeating: 0.1, count: 800)
 
-        runner.handle(.hotkeyDown)
-        runner.handle(.hotkeyUp)
+        press(runner)
         await runner.waitForTranscription()
 
         #expect(await transcriber.received.isEmpty)
@@ -81,12 +95,96 @@ struct DictationRunnerTests {
         let runner = runner(transcriber: FakeTranscriber(text: nil))
         capture.recording = Array(repeating: 0.1, count: 16_000)
 
-        runner.handle(.hotkeyDown)
-        runner.handle(.hotkeyUp)
+        press(runner)
         await runner.waitForTranscription()
 
         #expect(inserter.inserted.isEmpty)
         #expect(runner.controller.state == .idle)
+    }
+
+    @Test func transcribesInTheActiveLanguageAtRelease() async {
+        var language = Language.english
+        let runner = DictationRunner(
+            capture: capture,
+            inserter: inserter,
+            indicator: indicator,
+            transcriber: { [transcriber] in transcriber },
+            activeLanguage: { language },
+            now: { [clock] in clock.now }
+        )
+        capture.recording = Array(repeating: 0.1, count: 16_000)
+
+        runner.handle(.hotkeyDown)
+        language = .spanish
+        clock.advance(.seconds(1))
+        runner.handle(.hotkeyUp)
+        await runner.waitForTranscription()
+
+        #expect(await transcriber.received == [.init(sampleCount: 16_000, language: .spanish)])
+    }
+
+    @Test func doubleTapListensUntilTheNextTap() async {
+        let runner = runner()
+        capture.recording = Array(repeating: 0.1, count: 16_000)
+
+        press(runner, for: .milliseconds(100))
+        clock.advance(.milliseconds(150))
+        runner.handle(.hotkeyDown)
+        clock.advance(.milliseconds(100))
+        runner.handle(.hotkeyUp)
+        await runner.waitForTapWindow()
+
+        #expect(runner.controller.state == .locked)
+        #expect(capture.isRecording)
+        #expect(indicator.style == .locked)
+
+        clock.advance(.seconds(10))
+        press(runner, for: .milliseconds(100))
+        await runner.waitForTranscription()
+
+        #expect(!capture.isRecording)
+        #expect(!indicator.isVisible)
+        #expect(inserter.inserted == ["Hello there."])
+        #expect(runner.controller.state == .idle)
+    }
+
+    @Test func lonelyTapStopsListeningWhenTheWindowRunsOut() async {
+        let runner = runner()
+
+        press(runner, for: .milliseconds(100))
+        #expect(indicator.isVisible)
+        await runner.waitForTapWindow()
+
+        #expect(runner.controller.state == .idle)
+        #expect(!capture.isRecording)
+        #expect(!indicator.isVisible)
+        #expect(await transcriber.received.isEmpty)
+    }
+
+    @Test func remembersEachInsertedDictationNewestFirst() async {
+        let runner = runner()
+        capture.recording = Array(repeating: 0.1, count: 16_000)
+
+        press(runner)
+        await runner.waitForTranscription()
+        press(runner)
+        await runner.waitForTranscription()
+
+        #expect(runner.history.entries == ["Hello there.", "Hello there."])
+    }
+}
+
+struct DictationHistoryTests {
+    @Test func keepsOnlyTheLatestTwentyNewestFirst() {
+        var history = DictationHistory()
+
+        for index in 1...25 {
+            history.record("Dictation \(index)")
+        }
+
+        #expect(history.entries.count == 20)
+        #expect(history.entries.first == "Dictation 25")
+        #expect(history.entries.last == "Dictation 6")
     }
 }
 
@@ -179,10 +277,21 @@ final class RecordingInserter: TextInserter {
 
 @MainActor
 final class FakeIndicator: DictationIndicator {
-    private(set) var isVisible = false
+    private(set) var style: DictationIndicatorStyle?
 
-    func show() { isVisible = true }
-    func hide() { isVisible = false }
+    var isVisible: Bool { style != nil }
+
+    func show(_ style: DictationIndicatorStyle) { self.style = style }
+    func hide() { style = nil }
+}
+
+@MainActor
+final class ManualClock {
+    private(set) var now = ContinuousClock.now
+
+    func advance(_ duration: Duration) {
+        now += duration
+    }
 }
 
 actor FakeTranscriber: Transcriber {

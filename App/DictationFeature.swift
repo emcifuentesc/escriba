@@ -1,3 +1,4 @@
+import AppKit
 import EscribaCore
 import Observation
 import SwiftUI
@@ -18,7 +19,10 @@ final class DictationFeature {
     @ObservationIgnored private var runner: DictationRunner!
     @ObservationIgnored private var monitor: HotkeyMonitor!
 
-    init(permissions: PermissionCenter, model: ModelState) {
+    /// The latest inserted Dictations, newest first.
+    var history: [String] { runner.history.entries }
+
+    init(permissions: PermissionCenter, model: ModelState, language: LanguageFeature) {
         self.permissions = permissions
         self.model = model
         hotkey = settings.hotkey
@@ -28,7 +32,8 @@ final class DictationFeature {
             indicator: ListeningIndicator(),
             transcriber: { [unowned self] in
                 self.permissions.missingPermissions(for: .dictation).isEmpty ? self.model.transcriber : nil
-            }
+            },
+            activeLanguage: { language.active.language }
         )
         monitor = HotkeyMonitor(hotkey: hotkey) { [unowned self] event in
             runner.handle(event)
@@ -53,9 +58,28 @@ struct DictationSettingsSection: View {
                     Text(hotkey.title).tag(hotkey)
                 }
             }
-            Text("Hold the key while you speak, then let go to type the text where your cursor is.")
+            Text("Hold the key while you speak, then let go to type the text where your cursor is. Double-tap it to keep listening without holding, and tap once more to finish.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// The latest Dictations in the menu bar; choosing one copies it.
+struct RecentDictationsMenu: View {
+    @Environment(DictationFeature.self) private var dictation
+
+    var body: some View {
+        Menu("Recent Dictations") {
+            if dictation.history.isEmpty {
+                Text("No Dictations yet")
+            }
+            ForEach(Array(dictation.history.enumerated()), id: \.offset) { _, text in
+                Button(text.count > 60 ? text.prefix(60) + "…" : text) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                }
+            }
         }
     }
 }

@@ -1,11 +1,13 @@
 import Foundation
 
-/// What the Dictation state machine reacts to: the hotkey, other keys, and the transcriber's answer.
+/// What the Dictation state machine reacts to: the hotkey, other keys, timers, and the transcriber's answer.
 public enum DictationEvent: Equatable, Sendable {
     case hotkeyDown
     case hotkeyUp
     /// Any other key pressed while the hotkey is held means the user is typing a shortcut, not dictating.
     case otherKeyDown
+    /// The wait for a second tap after a quick one ran out.
+    case tapWindowElapsed
     case captureFailed
     case transcribed(String)
     case transcriptionFailed
@@ -13,44 +15,71 @@ public enum DictationEvent: Equatable, Sendable {
 
 public enum DictationState: Equatable, Sendable {
     case idle
-    case listening
+    /// The hotkey is down; releasing it transcribes, unless it was only a tap.
+    case holding(since: ContinuousClock.Instant)
+    /// A quick tap ended; a second press soon after locks listening on.
+    case tapped(at: ContinuousClock.Instant)
+    /// Listening hands-free until the next tap.
+    case locked
     case transcribing
+}
+
+public enum DictationIndicatorStyle: Equatable, Sendable {
+    case holding
+    case locked
 }
 
 /// Side effects the controller asks its host to perform, in order.
 public enum DictationEffect: Equatable, Sendable {
     case startCapture
-    case showIndicator
+    case showIndicator(DictationIndicatorStyle)
     case hideIndicator
     case cancelCapture
-    case stopCaptureAndTranscribe(Language)
+    /// Deliver `.tapWindowElapsed` after `DictationController.doubleTapGap`.
+    case startTapWindow
+    case stopCaptureAndTranscribe
     case insert(String)
 }
 
-/// Turns key events into **Dictation** effects: hold the hotkey to listen, release to transcribe and insert.
+/// Turns key events into **Dictation** effects. Hold the hotkey to listen and release to transcribe and insert;
+/// double-tap it to listen hands-free until the next tap.
 public struct DictationController: Sendable {
+    /// A press shorter than this is a tap, not a hold.
+    public static let longestTap = Duration.milliseconds(300)
+    /// A second press this soon after a tap locks listening on.
+    public static let doubleTapGap = Duration.milliseconds(400)
+
     public private(set) var state: DictationState = .idle
-    /// English until the **Active Language** and **Language Set** exist (#15).
-    public var activeLanguage: Language
 
-    public init(activeLanguage: Language = .english) {
-        self.activeLanguage = activeLanguage
-    }
+    public init() {}
 
-    public mutating func handle(_ event: DictationEvent) -> [DictationEffect] {
+    public mutating func handle(_ event: DictationEvent, at now: ContinuousClock.Instant) -> [DictationEffect] {
         switch (state, event) {
         case (.idle, .hotkeyDown):
-            state = .listening
-            return [.showIndicator, .startCapture]
-        case (.listening, .hotkeyUp):
+            state = .holding(since: now)
+            return [.showIndicator(.holding), .startCapture]
+
+        case (.holding(let pressed), .hotkeyUp) where now - pressed < Self.longestTap:
+            state = .tapped(at: now)
+            return [.startTapWindow]
+        case (.holding, .hotkeyUp), (.locked, .hotkeyDown):
             state = .transcribing
-            return [.hideIndicator, .stopCaptureAndTranscribe(activeLanguage)]
-        case (.listening, .otherKeyDown):
+            return [.hideIndicator, .stopCaptureAndTranscribe]
+
+        case (.tapped(let released), .hotkeyDown) where now - released <= Self.doubleTapGap:
+            state = .locked
+            return [.showIndicator(.locked)]
+        case (.tapped, .hotkeyDown):
+            state = .holding(since: now)
+            return [.cancelCapture, .showIndicator(.holding), .startCapture]
+
+        case (.holding, .otherKeyDown), (.tapped, .otherKeyDown), (.tapped, .tapWindowElapsed):
             state = .idle
             return [.hideIndicator, .cancelCapture]
-        case (.listening, .captureFailed):
+        case (.holding, .captureFailed), (.tapped, .captureFailed), (.locked, .captureFailed):
             state = .idle
             return [.hideIndicator]
+
         case (.transcribing, .transcribed(let text)):
             state = .idle
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -58,6 +87,7 @@ public struct DictationController: Sendable {
         case (.transcribing, .transcriptionFailed):
             state = .idle
             return []
+
         default:
             return []
         }

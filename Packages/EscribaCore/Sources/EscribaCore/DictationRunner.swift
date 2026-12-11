@@ -1,51 +1,62 @@
 import Foundation
+import Observation
 import os
 
 /// The floating panel shown while **Dictation** is listening.
 @MainActor
 public protocol DictationIndicator {
-    func show()
+    func show(_ style: DictationIndicatorStyle)
     func hide()
 }
 
 /// Feeds events to a `DictationController` and carries out the effects it asks for.
-@MainActor
+@MainActor @Observable
 public final class DictationRunner {
     /// Holds shorter than this are treated as an accidental tap and not transcribed.
     static let minimumSamples = 4_000
 
-    public private(set) var controller: DictationController
+    public private(set) var controller = DictationController()
     /// From releasing the hotkey to handing text to the inserter, for the most recent Dictation.
     public private(set) var lastLatency: Duration?
+    public private(set) var history = DictationHistory()
 
-    private let capture: any AudioCapture
-    private let inserter: any TextInserter
-    private let indicator: any DictationIndicator
-    private let transcriber: @MainActor () -> (any Transcriber)?
-    private var releasedAt: ContinuousClock.Instant?
-    private var transcription: Task<Void, Never>?
-    private var keepingWarm: Task<Void, Never>?
+    @ObservationIgnored private let capture: any AudioCapture
+    @ObservationIgnored private let inserter: any TextInserter
+    @ObservationIgnored private let indicator: any DictationIndicator
+    @ObservationIgnored private let transcriber: @MainActor () -> (any Transcriber)?
+    @ObservationIgnored private let activeLanguage: @MainActor () -> Language
+    @ObservationIgnored private let now: @MainActor () -> ContinuousClock.Instant
+    @ObservationIgnored private var releasedAt: ContinuousClock.Instant?
+    @ObservationIgnored private var tapWindow: Task<Void, Never>?
+    @ObservationIgnored private var transcription: Task<Void, Never>?
+    @ObservationIgnored private var keepingWarm: Task<Void, Never>?
 
     private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "dictation")
 
     public init(
-        controller: DictationController = DictationController(),
         capture: any AudioCapture,
         inserter: any TextInserter,
         indicator: any DictationIndicator,
-        transcriber: @escaping @MainActor () -> (any Transcriber)?
+        transcriber: @escaping @MainActor () -> (any Transcriber)?,
+        activeLanguage: @escaping @MainActor () -> Language,
+        now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }
     ) {
-        self.controller = controller
         self.capture = capture
         self.inserter = inserter
         self.indicator = indicator
         self.transcriber = transcriber
+        self.activeLanguage = activeLanguage
+        self.now = now
     }
 
     public func handle(_ event: DictationEvent) {
-        // Without a loaded model there is nothing to dictate with, so the press is ignored.
-        if event == .hotkeyDown, transcriber() == nil { return }
-        for effect in controller.handle(event) {
+        // Without a loaded model there is nothing to dictate with, so a new press is ignored.
+        if event == .hotkeyDown, controller.state == .idle, transcriber() == nil { return }
+        let effects = controller.handle(event, at: now())
+        if case .tapped = controller.state {} else {
+            tapWindow?.cancel()
+        }
+        for effect in effects {
             perform(effect)
         }
     }
@@ -53,6 +64,11 @@ public final class DictationRunner {
     /// Resolves once the in-flight transcription, if any, has been handled.
     public func waitForTranscription() async {
         await transcription?.value
+    }
+
+    /// Resolves once the wait for a second tap, if any, has ended.
+    func waitForTapWindow() async {
+        await tapWindow?.value
     }
 
     private func perform(_ effect: DictationEffect) {
@@ -67,18 +83,25 @@ public final class DictationRunner {
                 Self.log.error("Microphone didn't start: \(error.localizedDescription, privacy: .public)")
                 handle(.captureFailed)
             }
-        case .showIndicator:
-            indicator.show()
+        case .showIndicator(let style):
+            indicator.show(style)
         case .hideIndicator:
             indicator.hide()
         case .cancelCapture:
             _ = capture.stop()
             stopKeepingWarm()
-        case .stopCaptureAndTranscribe(let language):
+        case .startTapWindow:
+            tapWindow = Task {
+                try? await Task.sleep(for: DictationController.doubleTapGap)
+                guard !Task.isCancelled else { return }
+                handle(.tapWindowElapsed)
+            }
+        case .stopCaptureAndTranscribe:
             releasedAt = .now
-            transcribe(capture.stop(), language: language)
+            transcribe(capture.stop(), language: activeLanguage())
         case .insert(let text):
             inserter.insert(text)
+            history.record(text)
             if let releasedAt {
                 lastLatency = .now - releasedAt
                 Self.log.info("Dictation inserted \(text.count) characters \(self.lastLatency!, privacy: .public) after release")

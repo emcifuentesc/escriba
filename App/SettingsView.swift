@@ -28,6 +28,7 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             DictationSettingsSection()
+            LanguageSettingsSection()
         }
         .formStyle(.grouped)
         .frame(width: 520)

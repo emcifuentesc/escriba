@@ -43,6 +43,12 @@ The engine tests are skipped unless you give them a model bundle and a clip. The
 ESCRIBA_MODEL_FOLDER=/path/to/bundle ESCRIBA_TEST_CLIP=/path/to/clip.wav swift test --filter "CohereMetalTranscriberTests|DictationLatencyTests"
 ```
 
+The Dictation language test checks that a Spanish clip dictated with the Active Language set to Spanish and to Auto comes out in Spanish:
+
+```sh
+ESCRIBA_MODEL_FOLDER=/path/to/bundle ESCRIBA_SPANISH_CLIP=/path/to/spanish.wav swift test --filter DictationLanguageTests
+```
+
 The microphone test records 2 s from the default input and needs microphone access for the terminal:
 
 ```sh
@@ -51,7 +57,11 @@ ESCRIBA_MIC_TEST=1 swift test --filter MicrophoneCaptureTests
 
 ## Dictation
 
-Hold Right Option, speak, and let go: the text is pasted at the cursor of the app you're in, and your clipboard is put back afterwards. Change the key in Settings. Dictation needs Microphone and Accessibility access and a loaded model.
+Hold Right Option, speak, and let go: the text is pasted at the cursor of the app you're in, and your clipboard is put back afterwards. To dictate without holding the key, double-tap it, speak, and tap it once more to finish. Change the key in Settings. Dictation needs Microphone and Accessibility access and a loaded model.
+
+Dictation transcribes in the Active Language, shown next to the menu bar icon. In Settings, turn on the languages you dictate in (the Language Set), optionally with Auto to let the model detect the language. Press Control-Option-L to cycle through them; a brief toast names the new one. You can also pick one from the menu. The Active Language never affects Live Sessions or File Transcriptions.
+
+The menu's Recent Dictations lists the last 20 Dictations since launch; choose one to copy it.
 
 ## Attribution
 

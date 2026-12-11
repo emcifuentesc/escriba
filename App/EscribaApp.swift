@@ -11,8 +11,11 @@ struct EscribaApp: App {
             MenuBarMenu(permissions: appDelegate.permissions)
                 .environment(appDelegate.modelState)
                 .environment(appDelegate.library)
+                .environment(appDelegate.dictation)
+                .environment(appDelegate.language)
         } label: {
-            Label("Escriba", systemImage: "waveform")
+            MenuBarLabel()
+                .environment(appDelegate.language)
                 .modifier(LibraryWindowOpener(library: appDelegate.library))
         }
 
@@ -32,6 +35,7 @@ struct EscribaApp: App {
             SettingsView()
                 .environment(appDelegate.modelState)
                 .environment(appDelegate.dictation)
+                .environment(appDelegate.language)
         }
     }
 }
@@ -45,6 +49,9 @@ private struct MenuBarMenu: View {
 
     var body: some View {
         ModelStatusView(phase: model.phase)
+        Divider()
+        ActiveLanguagePicker()
+        RecentDictationsMenu()
         Divider()
         Button("Open Library") {
             open(LibraryView.windowID)
@@ -86,7 +93,8 @@ private struct MenuBarMenu: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let permissions = PermissionCenter(provider: SystemPermissionProvider())
     let modelState = ModelState()
-    private(set) lazy var dictation = DictationFeature(permissions: permissions, model: modelState)
+    let language = LanguageFeature()
+    private(set) lazy var dictation = DictationFeature(permissions: permissions, model: modelState, language: language)
     lazy var library = LibraryModel(model: modelState)
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -102,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         checkChip()
         modelState.provision()
+        language.start()
         dictation.refresh()
     }
 

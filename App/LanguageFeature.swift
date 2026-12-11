@@ -1,0 +1,135 @@
+import EscribaCore
+import Observation
+import os
+import SwiftUI
+
+/// The **Language Set** and **Active Language**: the hotkey that cycles it, the toast, and its menu bar and Settings UI.
+@MainActor @Observable
+final class LanguageFeature {
+    var active: ActiveLanguage {
+        didSet { settings.active = active }
+    }
+
+    var hotkey: LanguageHotkey {
+        didSet {
+            settings.hotkey = hotkey
+            monitor.hotkey = hotkey
+        }
+    }
+
+    @ObservationIgnored private let settings = LanguageSettings()
+    @ObservationIgnored private let toast = FloatingPill(heightAboveDock: 120)
+    @ObservationIgnored private var hidingToast: Task<Void, Never>?
+    @ObservationIgnored private var monitor: LanguageHotkeyMonitor!
+
+    init() {
+        active = settings.active
+        hotkey = settings.hotkey
+        monitor = LanguageHotkeyMonitor(hotkey: hotkey) { [unowned self] in
+            cycle()
+        }
+    }
+
+    func start() {
+        if !monitor.start() {
+            Logger(subsystem: "com.emcifuentesc.Escriba", category: "language")
+                .error("The language shortcut \(self.hotkey.title, privacy: .public) is taken by another app")
+        }
+    }
+
+    func cycle() {
+        active = active.next()
+        toast.show(Label(active.language.name, systemImage: "globe"))
+        hidingToast?.cancel()
+        hidingToast = Task {
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled else { return }
+            toast.hide()
+        }
+    }
+
+    func setIncluded(_ language: Language, _ included: Bool) {
+        let set = included ? active.set.inserting(language) : active.set.removing(language)
+        if let set {
+            active = active.with(set)
+        }
+    }
+}
+
+extension Language {
+    var name: String {
+        switch self {
+        case .auto: "Auto"
+        default: Locale.current.localizedString(forLanguageCode: rawValue).map { $0.capitalized(with: .current) } ?? rawValue
+        }
+    }
+
+    /// Short enough for the menu bar.
+    var code: String {
+        self == .auto ? "Auto" : rawValue.uppercased()
+    }
+}
+
+extension LanguageHotkey {
+    var title: String {
+        switch self {
+        case .controlOptionL: "⌃⌥L"
+        case .controlOptionK: "⌃⌥K"
+        case .controlShiftL: "⌃⇧L"
+        case .controlOptionCommandL: "⌃⌥⌘L"
+        }
+    }
+}
+
+struct MenuBarLabel: View {
+    @Environment(LanguageFeature.self) private var language
+
+    var body: some View {
+        HStack {
+            Image(systemName: "waveform")
+            Text(language.active.language.code)
+        }
+    }
+}
+
+/// The direct **Active Language** picker in the menu bar menu.
+struct ActiveLanguagePicker: View {
+    @Environment(LanguageFeature.self) private var language
+
+    var body: some View {
+        Picker("Dictation Language", selection: Binding(
+            get: { language.active.language },
+            set: { language.active = ActiveLanguage($0, in: language.active.set) }
+        )) {
+            ForEach(language.active.set.members, id: \.self) { member in
+                Text(member.name).tag(member)
+            }
+        }
+    }
+}
+
+struct LanguageSettingsSection: View {
+    @Environment(LanguageFeature.self) private var language
+
+    var body: some View {
+        @Bindable var language = language
+        Section("Dictation Languages") {
+            ForEach(Language.allCases, id: \.self) { member in
+                let included = language.active.set.contains(member)
+                Toggle(member.name, isOn: Binding(
+                    get: { included },
+                    set: { language.setIncluded(member, $0) }
+                ))
+                .disabled(included && language.active.set.members.count == 1)
+            }
+            Picker("Switch language", selection: $language.hotkey) {
+                ForEach(LanguageHotkey.allCases, id: \.self) { hotkey in
+                    Text(hotkey.title).tag(hotkey)
+                }
+            }
+            Text("Dictation uses the Active Language shown in the menu bar. The shortcut cycles through the languages you turn on here. Auto lets the model detect the language.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
