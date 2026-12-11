@@ -13,11 +13,21 @@ struct EscribaApp: App {
                 .environment(appDelegate.library)
                 .environment(appDelegate.dictation)
                 .environment(appDelegate.language)
+                .environment(appDelegate.liveSession)
         } label: {
-            MenuBarLabel()
+            LiveSessionMenuBarLabel()
                 .environment(appDelegate.language)
+                .environment(appDelegate.liveSession)
                 .modifier(LibraryWindowOpener(library: appDelegate.library))
         }
+
+        Window("Live Session", id: LiveSessionWindow.windowID) {
+            LiveSessionWindow()
+                .environment(appDelegate.liveSession)
+                .environment(appDelegate.language)
+        }
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(.suppressed)
 
         Window("Library", id: LibraryView.windowID) {
             LibraryView()
@@ -60,6 +70,7 @@ private struct MenuBarMenu: View {
             open(LibraryView.windowID)
             library.chooseFile()
         }
+        LiveSessionMenu()
         ForEach(Feature.allCases, id: \.self) { feature in
             let missing = permissions.missingPermissions(for: feature)
             if !missing.isEmpty {
@@ -96,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let language = LanguageFeature()
     private(set) lazy var dictation = DictationFeature(permissions: permissions, model: modelState, language: language)
     lazy var library = LibraryModel(model: modelState)
+    private(set) lazy var liveSession = LiveSessionFeature(permissions: permissions, model: modelState, library: library)
 
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let url = urls.first else { return }

@@ -9,23 +9,40 @@ public protocol AudioCapture: AnyObject {
     func stop() -> [Float]
 }
 
-/// Records the default input device with AVAudioEngine, converting each buffer to 16 kHz mono as it arrives
-/// so `stop` has nothing left to do.
+/// Records the default input device into memory, for Dictation.
 @MainActor
 public final class MicrophoneCapture: AudioCapture {
-    private let engine = AVAudioEngine()
+    private let stream = MicrophoneStream()
     private let samples = SampleBuffer()
 
     public init() {}
 
     public func start() throws {
+        samples.reset()
+        try stream.start { [samples] in samples.append($0) }
+    }
+
+    public func stop() -> [Float] {
+        stream.stop()
+        return samples.take()
+    }
+}
+
+/// The default input device with AVAudioEngine, converted to 16 kHz mono buffer by buffer as it arrives.
+@MainActor
+public final class MicrophoneStream {
+    private let engine = AVAudioEngine()
+
+    public init() {}
+
+    /// `onSamples` runs on the audio thread with each converted buffer.
+    public func start(onSamples: @escaping @Sendable ([Float]) -> Void) throws {
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
-        guard let converter = AVAudioConverter(from: inputFormat, to: SampleBuffer.format) else {
+        guard let resampler = MonoResampler(from: inputFormat) else {
             throw MicrophoneCaptureError.unsupportedFormat(inputFormat.description)
         }
-        samples.reset()
-        input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat, block: samples.tap(converting: converter))
+        input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat, block: Self.tap(resampler, onSamples))
         engine.prepare()
         do {
             try engine.start()
@@ -35,10 +52,14 @@ public final class MicrophoneCapture: AudioCapture {
         }
     }
 
-    public func stop() -> [Float] {
+    public func stop() {
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
-        return samples.take()
+    }
+
+    /// Built outside the main actor so the block doesn't inherit its isolation; the audio thread calls it.
+    private nonisolated static func tap(_ resampler: MonoResampler, _ onSamples: @escaping @Sendable ([Float]) -> Void) -> AVAudioNodeTapBlock {
+        { pcm, _ in onSamples(resampler.convert(pcm)) }
     }
 }
 
@@ -48,12 +69,14 @@ public enum MicrophoneCaptureError: Error {
 
 /// Written from the audio thread, read on the main actor.
 private final class SampleBuffer: Sendable {
-    static let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
-
     private let samples = Mutex<[Float]>([])
 
     func reset() {
         samples.withLock { $0.removeAll(keepingCapacity: true) }
+    }
+
+    func append(_ converted: [Float]) {
+        samples.withLock { $0.append(contentsOf: converted) }
     }
 
     func take() -> [Float] {
@@ -62,16 +85,25 @@ private final class SampleBuffer: Sendable {
             return taken
         }
     }
+}
 
-    /// Built outside the main actor so the block doesn't inherit its isolation; the audio thread calls it.
-    func tap(converting converter: AVAudioConverter) -> AVAudioNodeTapBlock {
-        { pcm, _ in self.append(pcm, using: converter) }
+/// Converts a stream of buffers in one format to 16 kHz mono, mixing channels down. It keeps the converter's state
+/// between buffers, so it serves one stream, called from one thread at a time.
+final class MonoResampler: @unchecked Sendable {
+    static let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: AudioTrack.sampleRate, channels: 1, interleaved: false)!
+
+    private let converter: AVAudioConverter
+
+    init?(from format: AVAudioFormat) {
+        guard let converter = AVAudioConverter(from: format, to: Self.format) else { return nil }
+        converter.downmix = true
+        self.converter = converter
     }
 
-    private func append(_ pcm: AVAudioPCMBuffer, using converter: AVAudioConverter) {
+    func convert(_ pcm: AVAudioPCMBuffer) -> [Float] {
         let ratio = Self.format.sampleRate / pcm.format.sampleRate
         let capacity = AVAudioFrameCount((Double(pcm.frameLength) * ratio).rounded(.up)) + 1
-        guard let output = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: capacity) else { return }
+        guard let output = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: capacity) else { return [] }
         nonisolated(unsafe) var supplied = false
         let status = converter.convert(to: output, error: nil) { _, inputStatus in
             if supplied {
@@ -82,8 +114,7 @@ private final class SampleBuffer: Sendable {
             inputStatus.pointee = .haveData
             return pcm
         }
-        guard status != .error, let channel = output.floatChannelData?[0] else { return }
-        let converted = UnsafeBufferPointer(start: channel, count: Int(output.frameLength))
-        samples.withLock { $0.append(contentsOf: converted) }
+        guard status != .error, let channel = output.floatChannelData?[0] else { return [] }
+        return Array(UnsafeBufferPointer(start: channel, count: Int(output.frameLength)))
     }
 }

@@ -1,16 +1,30 @@
 import Foundation
 import SwiftData
 
-/// The collection of all Transcripts, kept in SwiftData under Application Support (ADR 0003).
-/// SwiftData stays inside this type: callers only see `Transcript` values.
+/// The collection of all Transcripts, kept in SwiftData under Application Support (ADR 0003), with each Live Session's
+/// audio in a folder of its own next to the store. SwiftData stays inside this type: callers only see `Transcript` values.
 @MainActor
 public final class Library {
     private let container: ModelContainer
     private var context: ModelContext { container.mainContext }
+    private nonisolated let liveSessionsDirectory: URL
 
     public init(storeURL: URL) throws {
         try FileManager.default.createDirectory(at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         container = try ModelContainer(for: TranscriptRecord.self, configurations: ModelConfiguration(url: storeURL))
+        liveSessionsDirectory = storeURL.deletingLastPathComponent().appending(path: "Live Sessions", directoryHint: .isDirectory)
+    }
+
+    /// Where a Live Session's tracks are written while it records, and kept afterwards.
+    public nonisolated func folder(for id: Transcript.ID) -> URL {
+        liveSessionsDirectory.appending(path: id.uuidString, directoryHint: .isDirectory)
+    }
+
+    /// A Live Session's tracks mixed into one, for playback.
+    public nonisolated static let liveSessionMixFileName = "Mix.caf"
+
+    public nonisolated func url(of track: LibraryTrack, in transcript: Transcript) -> URL {
+        folder(for: transcript.id).appending(path: track.fileName)
     }
 
     public static var defaultStoreURL: URL {
@@ -33,16 +47,31 @@ public final class Library {
         try context.save()
     }
 
+    /// Removes the Transcript and any Live Session audio kept for it.
     public func delete(_ id: Transcript.ID) throws {
-        guard let record = try record(id) else { return }
-        context.delete(record)
-        try context.save()
+        if let record = try record(id) {
+            context.delete(record)
+            try context.save()
+        }
+        let folder = folder(for: id)
+        if FileManager.default.fileExists(atPath: folder.path) {
+            try FileManager.default.removeItem(at: folder)
+        }
     }
 
-    /// Follows the Original File's bookmark, and stores a fresh one when the file has moved or been renamed.
-    /// Live Session tracks kept in the Library will resolve here too, once they exist.
+    /// A Live Session plays its mix of all tracks, written by Finalize, or the Source App track if Finalize never
+    /// wrote one. A File Transcription follows the Original File's bookmark, and stores a fresh one when the file has
+    /// moved or been renamed.
     public func audioSource(for id: Transcript.ID) throws -> AudioSource {
-        guard let record = try record(id), let bookmark = record.originalFileBookmark,
+        guard let record = try record(id) else { return .missing }
+        if let tracks = try record.decodedLibraryTracks(), !tracks.isEmpty {
+            let folder = folder(for: id)
+            let candidates = [Self.liveSessionMixFileName] + tracks.filter { $0.role == .diarized }.map(\.fileName)
+            return candidates.map { folder.appending(path: $0) }
+                .first { FileManager.default.fileExists(atPath: $0.path) }
+                .map(AudioSource.available) ?? .missing
+        }
+        guard let bookmark = record.originalFileBookmark,
               let original = OriginalFile.resolve(bookmark) else { return .missing }
         if let refreshed = original.refreshedBookmark {
             record.originalFileBookmark = refreshed
@@ -65,6 +94,8 @@ final class TranscriptRecord {
     var createdAt: Date
     var language: String
     var originalFileBookmark: Data?
+    /// `[LibraryTrack]` as JSON. Nil for File Transcriptions, and for records stored before Live Sessions existed.
+    var libraryTracks: Data?
     /// Speakers and Utterances as JSON: they are always read and written whole, with the Transcript.
     var content: Data
 
@@ -74,6 +105,7 @@ final class TranscriptRecord {
         createdAt = transcript.createdAt
         language = transcript.language.rawValue
         originalFileBookmark = transcript.originalFileBookmark
+        libraryTracks = transcript.libraryTracks.isEmpty ? nil : try JSONEncoder().encode(transcript.libraryTracks)
         content = try JSONEncoder().encode(Content(speakers: transcript.speakers, utterances: transcript.utterances))
     }
 
@@ -94,8 +126,13 @@ final class TranscriptRecord {
             language: language,
             speakers: content.speakers,
             utterances: content.utterances,
-            originalFileBookmark: originalFileBookmark
+            originalFileBookmark: originalFileBookmark,
+            libraryTracks: try decodedLibraryTracks() ?? []
         )
+    }
+
+    func decodedLibraryTracks() throws -> [LibraryTrack]? {
+        try libraryTracks.map { try JSONDecoder().decode([LibraryTrack].self, from: $0) }
     }
 
     private struct Content: Codable {

@@ -60,4 +60,29 @@ import Testing
 
         #expect(try library.transcripts() == [keep])
     }
+
+    @Test func aLiveSessionKeepsItsTracksAndDeletingItRemovesThem() throws {
+        let tracks = [LibraryTrack(role: .me, fileName: "Microphone.caf"), LibraryTrack(role: .diarized, fileName: "Zoom.caf")]
+        let session = Transcript(title: "Weekly sync", language: .english, libraryTracks: tracks)
+        do {
+            let library = try Library(storeURL: storeURL)
+            try FileManager.default.createDirectory(at: library.folder(for: session.id), withIntermediateDirectories: true)
+            try Data([1]).write(to: library.url(of: tracks[0], in: session))
+            try library.save(session)
+        }
+
+        let reopened = try Library(storeURL: storeURL)
+        #expect(try reopened.transcripts().first?.libraryTracks == tracks)
+        #expect(reopened.folder(for: session.id).path.hasPrefix(storeURL.deletingLastPathComponent().path))
+
+        let folder = reopened.folder(for: session.id)
+        #expect(try reopened.audioSource(for: session.id) == .missing)
+        try Data([2]).write(to: reopened.url(of: tracks[1], in: session))
+        #expect(try reopened.audioSource(for: session.id) == .available(folder.appending(path: "Zoom.caf")))
+        try Data([3]).write(to: folder.appending(path: Library.liveSessionMixFileName))
+        #expect(try reopened.audioSource(for: session.id) == .available(folder.appending(path: Library.liveSessionMixFileName)))
+
+        try reopened.delete(session.id)
+        #expect(!FileManager.default.fileExists(atPath: reopened.folder(for: session.id).path))
+    }
 }

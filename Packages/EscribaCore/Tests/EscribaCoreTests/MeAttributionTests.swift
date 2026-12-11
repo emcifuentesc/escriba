@@ -1,0 +1,98 @@
+import Foundation
+import Testing
+@testable import EscribaCore
+
+/// Finalize of a Live Session: the microphone track is always **Me** and never reaches the diarizer.
+@Suite struct MeAttributionTests {
+    /// The Source App: two voices taking turns, w0–w2 then w3–w5.
+    static let sourceApp = AudioTrack(samples: DiarizationTests.sixWords.track.samples, role: .diarized)
+    /// The microphone: two words, w0 at 0.5–0.9 s and w1 at 2.9–3.3 s, between and over the Source App's words.
+    static let microphone = AudioTrack(samples: SyntheticSpeech(gaps: [2]).track.samples, role: .me)
+
+    static func finalize(_ tracks: [AudioTrack], _ diarizer: any Diarizer) async throws -> Transcript {
+        try await Finalizer(transcriber: WordSampleTranscriber(), diarizer: diarizer)
+            .finalize(tracks: tracks, language: .spanish, prior: Transcript(title: "Weekly sync", language: .spanish))
+    }
+
+    @Test func everyMicrophoneUtteranceIsMeAndTheSourceAppIsDiarized() async throws {
+        let diarizer = ScriptedDiarizer([("A", 0.4, 2.2), ("B", 2.2, 4.0)], embeddings: ["A": [1], "B": [2]])
+
+        let transcript = try await Self.finalize([Self.microphone, Self.sourceApp], diarizer)
+
+        let me = try #require(transcript.speakers.first { $0.name == "Me" })
+        #expect(me.embedding == nil)
+        let others = transcript.speakers.filter { $0.id != me.id }
+        #expect(others.map(\.name).sorted() == ["Speaker 2", "Speaker 3"])
+        #expect(Set(others.compactMap(\.embedding)) == [[1], [2]])
+
+        let mine = transcript.utterances.filter { $0.speaker == me.id }
+        #expect(mine.map(\.text) == ["w0", "w1"])
+        #expect(transcript.utterances.filter { $0.speaker != me.id }.map(\.text) == ["w0 w1 w2", "w3 w4 w5"])
+        #expect(transcript.utterances.map(\.start) == transcript.utterances.map(\.start).sorted())
+    }
+
+    @Test func onlyTheSourceAppTrackIsDiarized() async throws {
+        let diarizer = ScriptedDiarizer([("A", 0, 10)])
+
+        _ = try await Self.finalize([Self.microphone, Self.sourceApp], diarizer)
+
+        #expect(diarizer.receivedLengths == [Self.sourceApp.samples.count])
+    }
+
+    /// The diarizer would split the microphone in two if it were asked; Me stays one Speaker.
+    @Test func meIsOneSpeakerWhateverTheDiarizerWouldHear() async throws {
+        let diarizer = ScriptedDiarizer([("A", 0, 1), ("B", 1, 10)])
+
+        let transcript = try await Self.finalize([Self.microphone], diarizer)
+
+        #expect(transcript.speakers == [Speaker(id: 1, label: "Me")])
+        #expect(transcript.utterances.allSatisfy { $0.speaker == 1 })
+    }
+
+    @Test func aSilentMicrophoneStillGivesMe() async throws {
+        let silence = AudioTrack(samples: [Float](repeating: 0, count: 16_000), role: .me)
+
+        let transcript = try await Self.finalize([silence, Self.sourceApp], OneVoiceDiarizer())
+
+        #expect(transcript.speakers.map(\.name) == ["Speaker 1", "Me"])
+        #expect(transcript.utterances.allSatisfy { $0.speaker == 1 })
+    }
+
+    @Test func aRecordedSessionIsReadBackFromItsFolderAndMixedForPlayback() async throws {
+        let folder = URL.temporaryDirectory.appending(path: "EscribaCoreTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (track, audio) in [(LiveSessionRecording.microphoneTrack, Self.microphone), (LiveSessionRecording.sourceAppTrack, Self.sourceApp)] {
+            let writer = try TrackFileWriter(url: folder.appending(path: track.fileName))
+            try writer.append(audio.samples)
+            try writer.close()
+        }
+        let recorded = Transcript(
+            title: "Weekly sync",
+            language: .spanish,
+            libraryTracks: [LiveSessionRecording.microphoneTrack, LiveSessionRecording.sourceAppTrack]
+        )
+
+        let transcript = try await LiveSessionFinalizer(transcriber: WordSampleTranscriber(), diarizer: OneVoiceDiarizer())
+            .run(recorded, folder: folder)
+
+        let me = try #require(transcript.speakers.first { $0.name == "Me" })
+        #expect(transcript.utterances.filter { $0.speaker == me.id }.map(\.text) == ["w0", "w1"])
+        #expect(transcript.utterances.filter { $0.speaker != me.id }.map(\.text) == ["w0 w1 w2 w3 w4 w5"])
+        let mix = try await AudioDecoder.decode(folder.appending(path: Library.liveSessionMixFileName))
+        #expect(mix.samples.count == max(Self.microphone.samples.count, Self.sourceApp.samples.count))
+    }
+
+    @Test func theMixIsTheSumOfTheTracksAsLongAsTheLongest() {
+        #expect(LiveSessionFinalizer.mix([[0.25, 0.5], [0.25, -0.5, 0.75]]) == [0.5, 0, 0.75])
+    }
+
+    @Test func theTranscriptKeepsItsLibraryTracks() async throws {
+        let tracks = [LibraryTrack(role: .me, fileName: "Microphone.caf"), LibraryTrack(role: .diarized, fileName: "Source App.caf")]
+        let prior = Transcript(title: "Weekly sync", language: .spanish, libraryTracks: tracks)
+
+        let transcript = try await Finalizer(transcriber: WordSampleTranscriber(), diarizer: OneVoiceDiarizer())
+            .finalize(tracks: [Self.microphone, Self.sourceApp], language: .spanish, prior: prior)
+
+        #expect(transcript.libraryTracks == tracks)
+    }
+}

@@ -39,6 +39,18 @@ final class ModelState {
         provision()
     }
 
+    /// Waits while the model is still being checked, downloaded or loaded, as it is right after launch.
+    /// Nil when it isn't available.
+    func readyTranscriber() async throws -> (any Transcriber)? {
+        while true {
+            if let transcriber { return transcriber }
+            switch phase {
+            case .checking, .downloading, .loading: try await Task.sleep(for: .milliseconds(250))
+            case .ready, .notPublished, .failed: return nil
+            }
+        }
+    }
+
     func provision() {
         let previous = provisioning
         previous?.cancel()
