@@ -174,6 +174,7 @@ jobs:
           mkdir -p "$(brew --repository escriba-release/check)/Casks"
           cp "$RUNNER_TEMP/escriba.rb" "$(brew --repository escriba-release/check)/Casks/escriba.rb"
           brew style --cask escriba-release/check/escriba
+          brew trust --cask escriba-release/check/escriba
           brew audit --cask --strict escriba-release/check/escriba
           brew untap escriba-release/check
 
