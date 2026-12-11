@@ -1,7 +1,7 @@
 {
   "cohereMetalCommit": "03ee5b8c0597c8bd414875944ddacbac96985d58",
-  "huggingFaceRepo": null,
-  "revision": null,
+  "huggingFaceRepo": "snakebird/cohere-transcribe-2.0-nano-metal-q8q4",
+  "revision": "23e893b49131b5ae536cc4179c9bd5973936d95e",
   "files": [
     { "path": "alignment.json", "sha256": "8d9588869cf05c4244e33fd797fafb38677d30ff9fc18f27f50a805d228551f3", "size": 599106 },
     { "path": "index.json", "sha256": "de8e0889760a76b8f28f29ce78341ef1bde7f123b2ca338f1ef4935d7de87bb3", "size": 93690 },
