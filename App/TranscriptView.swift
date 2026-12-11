@@ -20,6 +20,33 @@ struct TranscriptView: View {
     private final class Follow {
         var isAtBottom = true
     }
+
+    /// Scrolls a live Draft to each new Utterance while the user is at the bottom. Only attached while recording, so
+    /// finished Transcripts don't track scroll geometry at all.
+    private struct FollowsNewUtterances: ViewModifier {
+        let isActive: Bool
+        let count: Int
+        let follow: Follow
+        let proxy: ScrollViewProxy
+        let bottomID: String
+
+        func body(content: Content) -> some View {
+            if isActive {
+                content
+                    .onScrollGeometryChange(for: Bool.self) { geometry in
+                        geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 40
+                    } action: { [follow] _, atBottom in
+                        follow.isAtBottom = atBottom
+                    }
+                    .onChange(of: count) {
+                        guard follow.isAtBottom else { return }
+                        withAnimation { proxy.scrollTo(bottomID, anchor: .bottom) }
+                    }
+            } else {
+                content
+            }
+        }
+    }
     @Environment(\.undoManager) private var undoManager
 
     private struct EditedUtterance: Identifiable {
@@ -50,7 +77,9 @@ struct TranscriptView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                // Eager rows: a lazy stack's estimated heights kept moving the scroll geometry, and on macOS that
+                // looped layout until AppKit crashed. A few hundred rows of text lay out quickly.
+                VStack(alignment: .leading, spacing: 14) {
                     header
                     Divider()
                     if transcript.utterances.isEmpty {
@@ -66,15 +95,9 @@ struct TranscriptView: View {
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 40
-            } action: { [follow] _, atBottom in
-                follow.isAtBottom = atBottom
-            }
-            .onChange(of: transcript.utterances.count) {
-                guard live != nil, follow.isAtBottom else { return }
-                withAnimation { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
-            }
+            .modifier(FollowsNewUtterances(
+                isActive: live != nil, count: transcript.utterances.count, follow: follow, proxy: proxy, bottomID: Self.bottomID
+            ))
         }
         .environment(\.openURL, OpenURLAction { url in
             guard let time = SeekLink.time(url) else { return .systemAction }
