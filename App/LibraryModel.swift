@@ -15,6 +15,10 @@ final class LibraryModel {
     /// Bumped to bring the Library window forward, where the Queue and failures show.
     private(set) var windowRequests = 0
     var selection: Transcript.ID?
+    var searchText = ""
+    /// The Transcripts the search field matches, newest first.
+    var visibleTranscripts: [Transcript] { search.results(for: LibraryQuery(searchText), in: transcripts) }
+    @ObservationIgnored private let search = LibrarySearch()
     /// Whether the Library window is open and key. When it isn't, a finished File Transcription posts a notification.
     @ObservationIgnored var isWindowActive = false
     /// A re-Finalize that would lose corrections, waiting for the user to accept or cancel.
@@ -178,14 +182,27 @@ final class LibraryModel {
         undoManager?.setActionName(actionName)
     }
 
+    func rename(_ id: Transcript.ID, to title: String) {
+        guard let library else { return }
+        do {
+            guard let title = try library.rename(id, to: title),
+                  let index = transcripts.firstIndex(where: { $0.id == id }) else { return }
+            transcripts[index].title = title
+        } catch {
+            failure = "Escriba couldn't rename the Transcript: \(error.localizedDescription)"
+        }
+    }
+
     func delete(_ id: Transcript.ID) {
         guard let library else { return }
         do {
             try library.delete(id)
-            transcripts = try library.transcripts()
+            transcripts.removeAll { $0.id == id }
             if selection == id { selection = nil }
         } catch {
-            failure = error.localizedDescription
+            // The record may be gone even though its audio folder couldn't be removed.
+            transcripts = (try? library.transcripts()) ?? transcripts
+            failure = "Escriba couldn't delete the Transcript: \(error.localizedDescription)"
         }
     }
 

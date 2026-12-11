@@ -47,16 +47,27 @@ public final class Library {
         try context.save()
     }
 
-    /// Removes the Transcript and any Live Session audio kept for it.
+    /// Gives the Transcript a new title, trimmed, and returns it. A blank title, or a Transcript the Library doesn't
+    /// hold, changes nothing and returns nil.
+    @discardableResult
+    public func rename(_ id: Transcript.ID, to title: String) throws -> String? {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, let record = try record(id) else { return nil }
+        record.title = title
+        try context.save()
+        return title
+    }
+
+    /// Removes the Transcript and the Live Session audio kept for it in the Library. An Original File is never touched.
+    /// Deleting again, or after the audio folder is already gone, succeeds.
     public func delete(_ id: Transcript.ID) throws {
         if let record = try record(id) {
             context.delete(record)
             try context.save()
         }
-        let folder = folder(for: id)
-        if FileManager.default.fileExists(atPath: folder.path) {
-            try FileManager.default.removeItem(at: folder)
-        }
+        do {
+            try FileManager.default.removeItem(at: folder(for: id))
+        } catch CocoaError.fileNoSuchFile {}
     }
 
     /// A Live Session plays its mix of all tracks, written by Finalize, or the Source App track if Finalize never

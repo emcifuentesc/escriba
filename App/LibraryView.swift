@@ -7,15 +7,29 @@ struct LibraryView: View {
     @Environment(LibraryModel.self) private var library
     @Environment(\.appearsActive) private var appearsActive
     @State private var isTargeted = false
+    @State private var renaming: Transcript?
+    @State private var newTitle = ""
+    @State private var deleting: Transcript?
 
     var body: some View {
         @Bindable var library = library
+        let visible = library.visibleTranscripts
         NavigationSplitView {
-            List(library.transcripts, selection: $library.selection) { transcript in
+            List(visible, selection: $library.selection) { transcript in
                 TranscriptRow(transcript: transcript)
                     .contextMenu {
-                        Button("Delete", role: .destructive) { library.delete(transcript.id) }
+                        Button("Rename…") { startRenaming(transcript) }
+                        Button("Delete…", role: .destructive) { deleting = transcript }
                     }
+            }
+            .searchable(text: $library.searchText, placement: .sidebar, prompt: "Search titles and text")
+            .overlay {
+                if visible.isEmpty && !library.transcripts.isEmpty {
+                    ContentUnavailableView.search(text: library.searchText)
+                }
+            }
+            .onDeleteCommand {
+                deleting = library.transcripts.first { $0.id == library.selection }
             }
             .navigationSplitViewColumnWidth(min: 200, ideal: 240)
             .safeAreaInset(edge: .bottom) {
@@ -61,7 +75,34 @@ struct LibraryView: View {
         } message: {
             Text(library.failure ?? "")
         }
+        .alert("Rename Transcript", isPresented: isPresent($renaming), presenting: renaming) { transcript in
+            TextField("Title", text: $newTitle)
+            Button("Rename") { library.rename(transcript.id, to: newTitle) }
+                .keyboardShortcut(.defaultAction)
+            Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog(
+            "Delete “\(deleting?.title ?? "")”?",
+            isPresented: isPresent($deleting),
+            presenting: deleting
+        ) { transcript in
+            Button("Delete", role: .destructive) { library.delete(transcript.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { transcript in
+            Text(transcript.libraryTracks.isEmpty
+                ? "The Transcript is removed from the Library. The original file stays where it is."
+                : "The Transcript and its recorded audio are removed from the Library.")
+        }
         .frame(minWidth: 700, minHeight: 440)
+    }
+
+    private func startRenaming(_ transcript: Transcript) {
+        newTitle = transcript.title
+        renaming = transcript
+    }
+
+    private func isPresent(_ item: Binding<Transcript?>) -> Binding<Bool> {
+        Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
     }
 }
 
