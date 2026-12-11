@@ -1,0 +1,63 @@
+import Foundation
+import Testing
+@testable import EscribaCore
+
+@MainActor @Suite struct LibraryTests {
+    let storeURL = URL.temporaryDirectory.appending(path: "EscribaCoreTests-\(UUID().uuidString)/Library.store")
+
+    static func transcript(title: String, createdAt: Date) -> Transcript {
+        Transcript(
+            title: title,
+            createdAt: createdAt,
+            language: .spanish,
+            speakers: [Speaker(id: 1)],
+            utterances: [
+                Utterance(speaker: 1, start: 0.5, end: 1.2, text: "Hola a todos.", words: [
+                    TimedWord(text: "Hola", start: 0.5, end: 0.7),
+                    TimedWord(text: "a", start: 0.75, end: 0.8),
+                    TimedWord(text: "todos.", start: 0.85, end: 1.2),
+                ]),
+            ],
+            originalFileBookmark: Data([9, 8, 7])
+        )
+    }
+
+    @Test func transcriptsSurviveReopeningTheStoreNewestFirst() throws {
+        let older = Self.transcript(title: "Monday", createdAt: Date(timeIntervalSince1970: 1_000))
+        let newer = Self.transcript(title: "Tuesday", createdAt: Date(timeIntervalSince1970: 2_000))
+        do {
+            let library = try Library(storeURL: storeURL)
+            try library.save(older)
+            try library.save(newer)
+        }
+
+        let reopened = try Library(storeURL: storeURL)
+
+        #expect(try reopened.transcripts() == [newer, older])
+    }
+
+    @Test func savingAgainReplacesTheStoredTranscript() throws {
+        let library = try Library(storeURL: storeURL)
+        var transcript = Self.transcript(title: "Draft", createdAt: .now)
+        try library.save(transcript)
+
+        transcript.title = "Weekly sync"
+        transcript.speakers[0].label = "Ana"
+        try library.save(transcript)
+
+        #expect(try library.transcripts() == [transcript])
+    }
+
+    @Test func deleteRemovesOnlyThatTranscript() throws {
+        let library = try Library(storeURL: storeURL)
+        let keep = Self.transcript(title: "Keep", createdAt: .now)
+        let drop = Self.transcript(title: "Drop", createdAt: .now)
+        try library.save(keep)
+        try library.save(drop)
+
+        try library.delete(drop.id)
+        try library.delete(drop.id)
+
+        #expect(try library.transcripts() == [keep])
+    }
+}

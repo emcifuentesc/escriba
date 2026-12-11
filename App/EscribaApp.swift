@@ -7,13 +7,18 @@ struct EscribaApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
 
     var body: some Scene {
-        MenuBarExtra("Escriba", systemImage: "waveform") {
+        MenuBarExtra {
             MenuBarMenu(permissions: appDelegate.permissions)
                 .environment(appDelegate.modelState)
+                .environment(appDelegate.library)
+        } label: {
+            Label("Escriba", systemImage: "waveform")
+                .modifier(LibraryWindowOpener(library: appDelegate.library))
         }
 
         Window("Library", id: LibraryView.windowID) {
             LibraryView()
+                .environment(appDelegate.library)
         }
         .defaultLaunchBehavior(.suppressed)
 
@@ -36,12 +41,17 @@ private struct MenuBarMenu: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     @Environment(ModelState.self) private var model
+    @Environment(LibraryModel.self) private var library
 
     var body: some View {
         ModelStatusView(phase: model.phase)
         Divider()
         Button("Open Library") {
             open(LibraryView.windowID)
+        }
+        Button("Transcribe File…") {
+            open(LibraryView.windowID)
+            library.chooseFile()
         }
         ForEach(Feature.allCases, id: \.self) { feature in
             let missing = permissions.missingPermissions(for: feature)
@@ -77,6 +87,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let permissions = PermissionCenter(provider: SystemPermissionProvider())
     let modelState = ModelState()
     private(set) lazy var dictation = DictationFeature(permissions: permissions, model: modelState)
+    lazy var library = LibraryModel(model: modelState)
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let url = urls.first else { return }
+        library.transcribe(url)
+    }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         permissions.refresh()
