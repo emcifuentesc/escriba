@@ -96,7 +96,7 @@ final class TranscriptRecord {
     var originalFileBookmark: Data?
     /// `[LibraryTrack]` as JSON. Nil for File Transcriptions, and for records stored before Live Sessions existed.
     var libraryTracks: Data?
-    /// Speakers and Utterances as JSON: they are always read and written whole, with the Transcript.
+    /// Stage, Speakers, Utterances and corrections as JSON: they are always read and written whole, with the Transcript.
     var content: Data
 
     init(_ transcript: Transcript) throws {
@@ -106,12 +106,14 @@ final class TranscriptRecord {
         language = transcript.language.rawValue
         originalFileBookmark = transcript.originalFileBookmark
         libraryTracks = transcript.libraryTracks.isEmpty ? nil : try JSONEncoder().encode(transcript.libraryTracks)
-        content = try JSONEncoder().encode(Content(speakers: transcript.speakers, utterances: transcript.utterances))
+        content = try JSONEncoder().encode(Content(transcript))
     }
 
+    /// Re-Finalize may change the language as well as the content.
     func update(from transcript: Transcript) throws {
         title = transcript.title
-        content = try JSONEncoder().encode(Content(speakers: transcript.speakers, utterances: transcript.utterances))
+        language = transcript.language.rawValue
+        content = try JSONEncoder().encode(Content(transcript))
     }
 
     func transcript() throws -> Transcript {
@@ -119,16 +121,31 @@ final class TranscriptRecord {
             throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "unknown language \(self.language)"))
         }
         let content = try JSONDecoder().decode(Content.self, from: content)
+        let tracks = try decodedLibraryTracks() ?? []
+        let isLegacy = content.stage == nil
+        // Before stages, only a Live Session kept ahead of its Finalize had no Speakers and no Utterances.
+        let isUnfinalizedSession = !tracks.isEmpty && content.speakers.isEmpty && content.utterances.isEmpty
         return Transcript(
             id: id,
             title: title,
             createdAt: createdAt,
             language: language,
-            speakers: content.speakers,
+            stage: content.stage ?? (isUnfinalizedSession ? .draft : .finalized),
+            speakers: isLegacy ? Self.restoringMe(in: content.speakers, tracks: tracks) : content.speakers,
             utterances: content.utterances,
+            corrections: content.corrections,
             originalFileBookmark: originalFileBookmark,
-            libraryTracks: try decodedLibraryTracks() ?? []
+            libraryTracks: tracks
         )
+    }
+
+    /// Before Speakers had roles, Finalize marked the microphone track's Speaker with the label "Me" and no embedding.
+    private static func restoringMe(in speakers: [Speaker], tracks: [LibraryTrack]) -> [Speaker] {
+        guard tracks.contains(where: { $0.role == .me }) else { return speakers }
+        return speakers.map { speaker in
+            guard speaker.label == "Me", speaker.embedding == nil else { return speaker }
+            return Speaker(id: speaker.id, role: .me)
+        }
     }
 
     func decodedLibraryTracks() throws -> [LibraryTrack]? {
@@ -136,7 +153,25 @@ final class TranscriptRecord {
     }
 
     private struct Content: Codable {
+        /// Nil for records stored before stages, Speaker roles and corrections existed.
+        let stage: Transcript.Stage?
         let speakers: [Speaker]
         let utterances: [Utterance]
+        let corrections: Corrections
+
+        init(_ transcript: Transcript) {
+            stage = transcript.stage
+            speakers = transcript.speakers
+            utterances = transcript.utterances
+            corrections = transcript.corrections
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            stage = try container.decodeIfPresent(Transcript.Stage.self, forKey: .stage)
+            speakers = try container.decode([Speaker].self, forKey: .speakers)
+            utterances = try container.decode([Utterance].self, forKey: .utterances)
+            corrections = try container.decodeIfPresent(Corrections.self, forKey: .corrections) ?? Corrections()
+        }
     }
 }

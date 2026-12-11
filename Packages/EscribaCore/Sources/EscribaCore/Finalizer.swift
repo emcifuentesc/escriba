@@ -51,7 +51,8 @@ public struct Finalizer: Sendable {
     }
 
     /// Transcribes and diarizes every track and returns `prior` (which supplies the id, title, creation date,
-    /// Original File and Library tracks) with its Speakers and Utterances replaced, recorded in `language`.
+    /// Original File and Library tracks) with its Speakers and Utterances replaced, recorded in `language`, and no
+    /// corrections; `Refinalization(carryingOver:to:)` carries them over afterwards.
     /// Each track's voices are its own: the same person on two tracks is two Speakers. A `.me` track is not diarized:
     /// it is the single Speaker **Me**.
     /// `progress` gets the fraction of the work done, from 0 to 1.
@@ -96,8 +97,7 @@ public struct Finalizer: Sendable {
         var ids: [Voice: Speaker.ID] = [:]
         func speaker(for voice: Voice) -> Speaker.ID {
             if let id = ids[voice] { return id }
-            let isMe = tracks[voice.track].role == .me
-            let speaker = Speaker(id: speakers.count + 1, label: isMe ? Speaker.meLabel : nil, embedding: embeddings[voice])
+            let speaker = Speaker(id: speakers.count + 1, embedding: embeddings[voice], role: tracks[voice.track].role)
             speakers.append(speaker)
             ids[voice] = speaker.id
             return speaker.id
@@ -115,6 +115,7 @@ public struct Finalizer: Sendable {
             title: prior.title,
             createdAt: prior.createdAt,
             language: language,
+            stage: .finalized,
             speakers: speakers,
             utterances: utterances,
             originalFileBookmark: prior.originalFileBookmark,

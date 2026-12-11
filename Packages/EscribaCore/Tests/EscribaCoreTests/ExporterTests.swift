@@ -37,6 +37,7 @@ import Testing
         title: "会議",
         createdAt: Date(timeIntervalSince1970: 1_765_000_000),
         language: .japanese,
+        stage: .finalized,
         speakers: [Speaker(id: 1), Speaker(id: 2, label: "Kenji")],
         utterances: [
             Utterance(speaker: 1, start: 0, end: 30, text: "this chunk has no word timestamps so it becomes exactly one cue however long it is", words: []),
@@ -204,6 +205,17 @@ import Testing
         let json = Exporter.export(Self.untimed, format: .json)
         #expect(json == """
         {
+          "corrections" : {
+            "merges" : [
+
+            ],
+            "reassignments" : [
+
+            ],
+            "textEdits" : [
+
+            ]
+          },
           "createdAt" : "2025-12-06T05:46:40Z",
           "id" : "00000000-0000-0000-0000-000000000003",
           "language" : "ja",
@@ -212,13 +224,16 @@ import Testing
           ],
           "speakers" : [
             {
-              "id" : 1
+              "id" : 1,
+              "role" : "diarized"
             },
             {
               "id" : 2,
-              "label" : "Kenji"
+              "label" : "Kenji",
+              "role" : "diarized"
             }
           ],
+          "stage" : "finalized",
           "title" : "会議",
           "utterances" : [
             {

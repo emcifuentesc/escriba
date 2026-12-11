@@ -10,6 +10,7 @@ import Testing
             title: title,
             createdAt: createdAt,
             language: .spanish,
+            stage: .finalized,
             speakers: [Speaker(id: 1, embedding: [0.25, -1, 3.5])],
             utterances: [
                 Utterance(speaker: 1, start: 0.5, end: 1.2, text: "Hola a todos.", words: [
@@ -42,10 +43,53 @@ import Testing
         try library.save(transcript)
 
         transcript.title = "Weekly sync"
-        transcript.speakers[0].label = "Ana"
+        try transcript.rename(speaker: 1, label: "Ana")
+        try transcript.editText(utterance: 0, text: "Hola a todas.")
         try library.save(transcript)
 
         #expect(try library.transcripts() == [transcript])
+    }
+
+    @Test func aReFinalizeInAnotherLanguageReplacesTheLanguageToo() throws {
+        let library = try Library(storeURL: storeURL)
+        let transcript = Self.transcript(title: "Call", createdAt: .now)
+        try library.save(transcript)
+        let refinalized = Transcript(id: transcript.id, title: transcript.title, createdAt: transcript.createdAt,
+                                     language: .english, stage: .finalized, originalFileBookmark: transcript.originalFileBookmark)
+
+        try library.save(refinalized)
+
+        #expect(try library.transcripts() == [refinalized])
+    }
+
+    @Test func transcriptsStoredBeforeCorrectionsExistedLoadAsFinalizedWithoutCorrections() throws {
+        let record = try TranscriptRecord(Self.transcript(title: "Old", createdAt: .now))
+        record.content = Data(#"{"speakers": [{"id": 1}], "utterances": []}"#.utf8)
+
+        let transcript = try record.transcript()
+
+        #expect(transcript.stage == .finalized)
+        #expect(transcript.corrections == Corrections())
+        #expect(transcript.speakers == [Speaker(id: 1)])
+    }
+
+    @Test func liveSessionsStoredBeforeSpeakerRolesGetMeBackFromItsOldLabel() throws {
+        let tracks = [LibraryTrack(role: .me, fileName: "Microphone.caf"), LibraryTrack(role: .diarized, fileName: "Zoom.caf")]
+        let record = try TranscriptRecord(Transcript(title: "Old call", language: .english, libraryTracks: tracks))
+        record.content = Data(#"{"speakers": [{"id": 1, "label": "Me"}, {"id": 2, "label": "Me", "embedding": [1]}], "utterances": []}"#.utf8)
+
+        let transcript = try record.transcript()
+
+        #expect(transcript.stage == .finalized)
+        #expect(transcript.speakers == [Speaker(id: 1, role: .me), Speaker(id: 2, label: "Me", embedding: [1])])
+    }
+
+    @Test func aLiveSessionStoredBeforeStagesAndNeverFinalizedIsADraft() throws {
+        let tracks = [LibraryTrack(role: .me, fileName: "Microphone.caf")]
+        let record = try TranscriptRecord(Transcript(title: "Interrupted", language: .english, libraryTracks: tracks))
+        record.content = Data(#"{"speakers": [], "utterances": []}"#.utf8)
+
+        #expect(try record.transcript().stage == .draft)
     }
 
     @Test func deleteRemovesOnlyThatTranscript() throws {

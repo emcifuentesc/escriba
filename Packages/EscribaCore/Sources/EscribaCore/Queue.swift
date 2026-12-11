@@ -44,23 +44,25 @@ public final class Queue {
     /// Produces the item's Transcript, calling `report` as it advances. It is cancelled when the user cancels the
     /// item and should stop at its next chunk boundary.
     public typealias Work = @Sendable (_ report: @escaping Report) async throws -> Transcript
+    public typealias Deliver = @MainActor (Transcript) throws -> Void
 
     public private(set) var items: [QueueItem] = []
 
-    @ObservationIgnored private var pending: [QueueItem.ID: Work] = [:]
+    @ObservationIgnored private var pending: [QueueItem.ID: (work: Work, deliver: Deliver)] = [:]
     @ObservationIgnored private var running: Task<Void, Never>?
-    @ObservationIgnored private let deliver: @MainActor (Transcript) throws -> Void
+    @ObservationIgnored private let deliver: Deliver
 
     /// `deliver` keeps a finished item's Transcript, typically in the Library. If it throws, the item fails.
-    public init(deliver: @escaping @MainActor (Transcript) throws -> Void) {
+    public init(deliver: @escaping Deliver) {
         self.deliver = deliver
     }
 
+    /// `deliver`, when given, replaces the Queue's own for this item, as a re-Finalize does to carry corrections over.
     @discardableResult
-    public func enqueue(_ name: String, work: @escaping Work) -> QueueItem.ID {
+    public func enqueue(_ name: String, work: @escaping Work, deliver: Deliver? = nil) -> QueueItem.ID {
         let item = QueueItem(id: UUID(), name: name, state: .queued)
         items.append(item)
-        pending[item.id] = work
+        pending[item.id] = (work, deliver ?? self.deliver)
         startNext()
         return item.id
     }
@@ -89,7 +91,7 @@ public final class Queue {
     private func startNext() {
         guard running == nil, let index = items.firstIndex(where: { $0.state == .queued }) else { return }
         let id = items[index].id
-        guard let work = pending.removeValue(forKey: id) else { return }
+        guard let (work, deliver) = pending.removeValue(forKey: id) else { return }
         items[index].state = .running(phase: .preparing, progress: 0)
 
         let report: Report = { [weak self] phase, progress in
@@ -102,7 +104,7 @@ public final class Queue {
             } catch {
                 result = .failure(error)
             }
-            self?.settle(id, with: result)
+            self?.settle(id, with: result, deliver: deliver)
         }
     }
 
@@ -115,7 +117,7 @@ public final class Queue {
         items[index].state = .running(phase: phase, progress: progress)
     }
 
-    private func settle(_ id: QueueItem.ID, with result: Result<Transcript, any Error>) {
+    private func settle(_ id: QueueItem.ID, with result: Result<Transcript, any Error>, deliver: Deliver) {
         running = nil
         defer { startNext() }
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
