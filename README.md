@@ -57,6 +57,12 @@ The diarization test needs a clip for each of two or more different voices, in o
 ESCRIBA_MODEL_FOLDER=/path/to/bundle ESCRIBA_SPEAKER_CLIPS=/path/to/a.wav:/path/to/b.wav swift test --filter FluidAudioDiarizerEngineTests
 ```
 
+The Queue test queues files into a fresh Library, cancels the first while it is being Finalized, and checks that it leaves no Transcript and the others land in order. Make the first file longer than 30 s so it spans several chunks:
+
+```sh
+ESCRIBA_MODEL_FOLDER=/path/to/bundle ESCRIBA_QUEUE_FILES=/path/to/long.wav:/path/to/b.wav:/path/to/c.m4a swift test --filter QueueEngineTests
+```
+
 The microphone test records 2 s from the default input and needs microphone access for the terminal:
 
 ```sh
