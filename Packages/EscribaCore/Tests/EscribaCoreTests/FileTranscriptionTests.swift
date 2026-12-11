@@ -55,7 +55,7 @@ import Testing
         let renamed = folder.appending(path: "meeting renamed.wav")
         try FileManager.default.moveItem(at: original, to: renamed)
 
-        #expect(OriginalFile.resolve(bookmark)?.resolvingSymlinksInPath() == renamed.resolvingSymlinksInPath())
+        #expect(OriginalFile.resolve(bookmark)?.url.resolvingSymlinksInPath() == renamed.resolvingSymlinksInPath())
         try FileManager.default.removeItem(at: renamed)
         #expect(OriginalFile.resolve(bookmark) == nil)
     }
@@ -75,7 +75,7 @@ import Testing
         #expect(transcript.language == .auto)
         #expect(transcriber.chunkLengths.reduce(0, +) > 31_000)
         let bookmark = try #require(transcript.originalFileBookmark)
-        #expect(OriginalFile.resolve(bookmark)?.resolvingSymlinksInPath() == url.resolvingSymlinksInPath())
+        #expect(OriginalFile.resolve(bookmark)?.url.resolvingSymlinksInPath() == url.resolvingSymlinksInPath())
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["Standup.wav"])
     }
 }
