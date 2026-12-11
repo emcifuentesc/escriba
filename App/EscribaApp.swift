@@ -32,6 +32,7 @@ struct EscribaApp: App {
         Window("Library", id: LibraryView.windowID) {
             LibraryView()
                 .environment(appDelegate.library)
+                .environment(appDelegate.liveSession)
         }
         .defaultLaunchBehavior(.suppressed)
 

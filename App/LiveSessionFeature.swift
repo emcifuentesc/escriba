@@ -25,6 +25,8 @@ final class LiveSessionFeature: LiveSessionHost {
     @ObservationIgnored private let activity: InteractiveActivity
     private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "live-session")
 
+    @ObservationIgnored private let voiceActivity = SileroVoiceActivity()
+
     init(
         permissions: PermissionCenter,
         model: ModelState,
@@ -41,6 +43,8 @@ final class LiveSessionFeature: LiveSessionHost {
     }
 
     var state: LiveSessionState { runner.session.state }
+    /// The Transcript the running session records into, from Start until Finalize ends; nil when idle.
+    var transcriptID: Transcript.ID? { runner.recording?.id }
     var missingPermissions: [Permission] { permissions.missingPermissions(for: .liveSession) }
 
     func start(_ sourceApp: SourceApp, language: Language) throws {
@@ -54,7 +58,8 @@ final class LiveSessionFeature: LiveSessionHost {
             sourceApp: sourceApp,
             language: language,
             folder: folder,
-            silenceTimeout: .seconds(silenceTimeoutMinutes * 60)
+            silenceTimeout: .seconds(silenceTimeoutMinutes * 60),
+            drafting: Drafting(voiceActivity: voiceActivity) { [model] in try await model.readyTranscriber() }
         )
     }
 
@@ -72,6 +77,14 @@ final class LiveSessionFeature: LiveSessionHost {
     func hideSilenceWarning() {
         silenceWarningUntil = nil
         warningPill.hide()
+    }
+
+    func keepDraft(_ draft: Transcript, latency: Duration?) {
+        do {
+            try library.keepDraft(draft)
+        } catch {
+            Self.log.error("Saving the Draft Transcript failed: \(error, privacy: .public)")
+        }
     }
 
     func finalize(_ recorded: Transcript, folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
@@ -128,6 +141,7 @@ private struct SilenceWarning: View {
 /// The Live Session items of the menu bar menu.
 struct LiveSessionMenu: View {
     @Environment(LiveSessionFeature.self) private var liveSession
+    @Environment(LibraryModel.self) private var library
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -144,16 +158,25 @@ struct LiveSessionMenu: View {
             if case .warning = silence {
                 Button("Keep Recording") { liveSession.keepRecording() }
             }
+            showDraft
             Button("Pause Live Session") { liveSession.pause() }
             Button("Stop Live Session") { liveSession.stop() }
         case .paused:
             Text("Paused \(name)")
+            showDraft
             Button("Resume Live Session") { liveSession.resume() }
             Button("Stop Live Session") { liveSession.stop() }
         case .stopping:
             Text("Stopping \(name)…")
         case .finalizing(let progress):
             Text("Finalizing \(name)… \(Int(progress * 100))%")
+        }
+    }
+
+    @ViewBuilder
+    private var showDraft: some View {
+        if let id = liveSession.transcriptID {
+            Button("Show Draft Transcript") { library.show(id) }
         }
     }
 }

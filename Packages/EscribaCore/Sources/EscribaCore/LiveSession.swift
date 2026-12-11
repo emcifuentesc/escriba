@@ -20,9 +20,22 @@ public final class LiveSessionRecording {
     private let microphoneLevel = LevelMeter()
     private let sourceAppLevel = LevelMeter()
     private var tap: SourceAppTap?
+    private var liveDraft: LiveDraft?
+
+    /// The Draft Transcript so far: Me from the start, then each Utterance as it is transcribed.
+    public private(set) var draft: Transcript
 
     /// Starts recording both tracks into `folder`, which is created. On failure nothing keeps recording.
-    public init(id: UUID = UUID(), sourceApp: SourceApp, language: Language, folder: URL) throws {
+    /// With `drafting`, also builds the Draft Transcript, handing `onDraft` each Utterance as it joins it and how long
+    /// after its speech ended it arrived (nil when a pause or Stop ended it).
+    public init(
+        id: UUID = UUID(),
+        sourceApp: SourceApp,
+        language: Language,
+        folder: URL,
+        drafting: Drafting? = nil,
+        onDraft: @escaping @MainActor (Transcript, Utterance, Duration?) -> Void = { _, _, _ in }
+    ) throws {
         self.id = id
         self.sourceApp = sourceApp
         self.language = language
@@ -32,7 +45,28 @@ public final class LiveSessionRecording {
         microphoneRecorder = try TrackRecorder(url: folder.appending(path: Self.microphoneTrack.fileName), queue: queue)
         sourceAppRecorder = try TrackRecorder(url: folder.appending(path: Self.sourceAppTrack.fileName), queue: queue)
         startedAt = .now
-        try startSources()
+        draft = Transcript(
+            id: id,
+            title: "\(sourceApp.name), \(startedAt.formatted(date: .abbreviated, time: .shortened))",
+            createdAt: startedAt,
+            language: language,
+            speakers: [LiveDraft.me],
+            libraryTracks: [Self.microphoneTrack, Self.sourceAppTrack]
+        )
+        if let drafting {
+            liveDraft = LiveDraft(drafting, draft: draft) { [weak self] update in
+                await MainActor.run {
+                    self?.draft = update.draft
+                    onDraft(update.draft, update.utterance, update.latency)
+                }
+            }
+        }
+        do {
+            try startSources()
+        } catch {
+            if let liveDraft { Task { _ = await liveDraft.finish() } }
+            throw error
+        }
     }
 
     /// Stops both sources and keeps the tracks open, so paused time is left out of them (ADR 0005). The shorter
@@ -41,6 +75,7 @@ public final class LiveSessionRecording {
     public func pause() {
         stopSources()
         TrackRecorder.alignEnds([microphoneRecorder, sourceAppRecorder])
+        liveDraft?.pause()
     }
 
     /// Restarts both sources after `pause`. On failure neither is running.
@@ -53,32 +88,29 @@ public final class LiveSessionRecording {
         TrackLevels(microphone: microphoneLevel.take(), sourceApp: sourceAppLevel.take())
     }
 
-    /// Stops both tracks, waits for them to reach the disk, and returns the Transcript to Finalize: no Utterances yet,
-    /// and the two tracks it keeps in the Library.
+    /// Stops both tracks, waits for them to reach the disk and for the last Utterances to join the draft, and returns
+    /// the Draft Transcript to Finalize, with the two tracks it keeps in the Library.
     public func stop() async throws -> Transcript {
         stopSources()
         try await microphoneRecorder.finish()
         try await sourceAppRecorder.finish()
-        return Transcript(
-            id: id,
-            title: "\(sourceApp.name), \(startedAt.formatted(date: .abbreviated, time: .shortened))",
-            createdAt: startedAt,
-            language: language,
-            libraryTracks: [Self.microphoneTrack, Self.sourceAppTrack]
-        )
+        if let liveDraft { draft = await liveDraft.finish() }
+        return draft
     }
 
     private func startSources() throws {
-        let (sourceAppRecorder, sourceAppLevel) = (sourceAppRecorder, sourceAppLevel)
-        let (microphoneRecorder, microphoneLevel) = (microphoneRecorder, microphoneLevel)
+        let (sourceAppRecorder, sourceAppLevel, sourceAppFeed) = (sourceAppRecorder, sourceAppLevel, liveDraft?.sourceApp)
+        let (microphoneRecorder, microphoneLevel, microphoneFeed) = (microphoneRecorder, microphoneLevel, liveDraft?.microphone)
         tap = try SourceAppTap(sourceApp) { samples in
             sourceAppLevel.add(samples)
             sourceAppRecorder.append(samples)
+            sourceAppFeed?.append(samples)
         }
         do {
             try microphone.start { samples in
                 microphoneLevel.add(samples)
                 microphoneRecorder.append(samples)
+                microphoneFeed?.append(samples)
             }
         } catch {
             stopSources()

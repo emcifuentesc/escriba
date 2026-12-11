@@ -5,11 +5,15 @@ import SwiftUI
 struct TranscriptView: View {
     let transcript: Transcript
     @Environment(LibraryModel.self) private var library
+    @Environment(LiveSessionFeature.self) private var liveSession
     /// Nil until resolved, so the badge doesn't flash before the Original File is found.
     @State private var audio: AudioSource?
     @State private var player: TranscriptPlayer?
     @State private var showsSpeakers = false
     @State private var editing: EditedUtterance?
+    /// Whether the newest Utterance is in view, so a live Draft follows new Utterances only while the user hasn't
+    /// scrolled back to read.
+    @State private var isAtBottom = true
     @Environment(\.undoManager) private var undoManager
 
     private struct EditedUtterance: Identifiable {
@@ -20,19 +24,38 @@ struct TranscriptView: View {
     /// Transcript has when it finishes.
     private var canCorrect: Bool { transcript.stage == .finalized }
 
+    /// The Live Session's state while this is the Transcript it records into; nil otherwise.
+    private var live: LiveSessionState? {
+        liveSession.transcriptID == transcript.id ? liveSession.state : nil
+    }
+
+    private static let bottomID = "bottom"
+
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                header
-                Divider()
-                if transcript.utterances.isEmpty {
-                    Text("No speech was found in this recording.")
-                        .foregroundStyle(.secondary)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    header
+                    Divider()
+                    if transcript.utterances.isEmpty {
+                        Text(live == nil ? "No speech was found in this recording." : "Listening. Utterances appear here as people pause.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(transcript.utterances.indices, id: \.self, content: row)
+                    Color.clear.frame(height: 1).id(Self.bottomID)
                 }
-                ForEach(transcript.utterances.indices, id: \.self, content: row)
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 40
+            } action: { _, atBottom in
+                isAtBottom = atBottom
+            }
+            .onChange(of: transcript.utterances.count) {
+                guard live != nil, isAtBottom else { return }
+                withAnimation { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+            }
         }
         .environment(\.openURL, OpenURLAction { url in
             guard let time = SeekLink.time(url) else { return .systemAction }
@@ -44,15 +67,16 @@ struct TranscriptView: View {
         }
         .navigationTitle(transcript.title)
         .toolbar { toolbar }
-        .task(id: transcript.id) {
+        // The tracks are still being written while the session records, so playback waits for Finalize's mix.
+        .task(id: [transcript.id.uuidString, String(live == nil)]) {
             player?.pause()
             player = nil
             audio = nil
-            resolveAudio()
+            if live == nil { resolveAudio() }
         }
         // The Original File may have been moved, deleted or put back while Escriba was in the background.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            resolveAudio()
+            if live == nil { resolveAudio() }
         }
         .onDisappear { player?.pause() }
         .onChange(of: transcript.utterances) { _, utterances in player?.follow(utterances) }
@@ -76,6 +100,7 @@ struct TranscriptView: View {
         return UtteranceRow(
             utterance: utterance,
             speaker: transcript.speaker(utterance.speaker),
+            isDraft: transcript.stage == .draft,
             isPlayable: player != nil,
             currentWord: player?.currentWord.flatMap { $0.utterance == index ? $0.word : nil },
             isEdited: transcript.hasEditedText(utterance: index),
@@ -105,7 +130,9 @@ struct TranscriptView: View {
                 }
             }
             .disabled(!canRefinalize)
-            .help(canRefinalize
+            .help(live != nil
+                ? "The Live Session Finalizes this Transcript when it stops"
+                : canRefinalize
                 ? "Queue a new pass to find the Speakers and words again, keeping your corrections"
                 : "The audio is missing, so this Transcript can't be Finalized again")
             Menu("Export", systemImage: "square.and.arrow.up") {
@@ -140,7 +167,8 @@ struct TranscriptView: View {
     }
 
     private var canRefinalize: Bool {
-        if case .available = audio { true } else { false }
+        guard live == nil, case .available = audio else { return false }
+        return true
     }
 
     private func refinalize(in language: Language) {
@@ -194,6 +222,9 @@ struct TranscriptView: View {
                 Duration.seconds(transcript.duration).formatted(.time(pattern: .minuteSecond)),
             ].joined(separator: " · "))
             .foregroundStyle(.secondary)
+            if transcript.stage == .draft {
+                DraftBadge(live: live)
+            }
             switch audio {
             case .available(let url):
                 Button(url.lastPathComponent, systemImage: "doc") {
@@ -206,6 +237,66 @@ struct TranscriptView: View {
             case nil:
                 EmptyView()
             }
+        }
+    }
+}
+
+/// Marks a Draft Transcript: live while its session records, Finalizing once it stops, or left unfinalized.
+private struct DraftBadge: View {
+    let live: LiveSessionState?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Label(title, systemImage: symbol)
+                .font(.caption.bold())
+                .foregroundStyle(color)
+                .symbolEffect(.pulse, isActive: isRecording)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(color.opacity(0.15), in: Capsule())
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.top, 2)
+    }
+
+    private var isRecording: Bool {
+        if case .recording = live { true } else { false }
+    }
+
+    private var title: String {
+        switch live {
+        case .recording: "Live — Draft"
+        case .paused: "Paused — Draft"
+        case .stopping: "Finalizing"
+        case .finalizing(let progress): "Finalizing \(Int(progress * 100))%"
+        case .idle, nil: "Draft"
+        }
+    }
+
+    private var symbol: String {
+        switch live {
+        case .recording: "record.circle.fill"
+        case .paused: "pause.circle.fill"
+        case .stopping, .finalizing: "waveform.badge.ellipsis"
+        case .idle, nil: "doc.badge.ellipsis"
+        }
+    }
+
+    private var color: Color {
+        switch live {
+        case .recording: .red
+        case .idle, nil: .orange
+        case .paused, .stopping, .finalizing: .secondary
+        }
+    }
+
+    private var detail: String {
+        switch live {
+        case .recording, .paused: "Utterances appear as people pause. Speakers are temporary until you stop and the session is Finalized."
+        case .stopping, .finalizing: "Finding the Speakers and words again over the whole recording."
+        case .idle, nil: "This Live Session wasn't Finalized. Finalize it to settle the Speakers."
         }
     }
 }
@@ -264,6 +355,9 @@ private struct PlaybackBar: View {
 private struct UtteranceRow: View {
     let utterance: Utterance
     let speaker: Speaker?
+    /// A Draft knows only which track an Utterance came from, so the Source App's voices share one provisional
+    /// "Speaker" until Finalize tells them apart.
+    let isDraft: Bool
     let isPlayable: Bool
     let currentWord: Int?
     let isEdited: Bool
@@ -281,7 +375,7 @@ private struct UtteranceRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     if let speaker {
-                        Button(speaker.name) { renaming = true }
+                        Button(isDraft && speaker.role == .diarized ? "Speaker" : speaker.name) { renaming = true }
                             .buttonStyle(.plain)
                             .font(.caption.bold())
                             .foregroundStyle(speaker.color)
