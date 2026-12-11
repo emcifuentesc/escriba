@@ -118,6 +118,56 @@ extension Golden {
             #expect(transcript.utterances.allSatisfy { $0.end <= recorded.timeInterval + 0.5 })
         }
 
+        /// From #17: plays the English conversation quietly and prints each Draft Utterance as it arrives, then the
+        /// Transcript Finalize puts in its place.
+        @Test func draftUtterancesArriveWhileRecordingAndFinalizeReplacesThem() async throws {
+            let fixture = try GoldenAudio.fixture("conversation-en")
+            let folder = URL.temporaryDirectory.appending(path: "escriba-live-session-\(UUID().uuidString)", directoryHint: .isDirectory)
+            let transcriber = try await GoldenAudio.transcriber()
+            let voiceActivity = SileroVoiceActivity(modelsDirectory: URL.temporaryDirectory.appending(path: "escriba-vad-models"))
+            let host = FakeLiveSessionHost(finalizer: LiveSessionFinalizer(transcriber: transcriber, diarizer: try await GoldenAudio.diarizer()))
+            var previous: [Utterance] = []
+            host.onDraft = { draft, latency in
+                for utterance in draft.utterances where !previous.contains(utterance) {
+                    let arrival = latency.map { String(format: "%4.0f ms after its speech ended", $0.timeInterval * 1000) } ?? "ended by a pause or Stop"
+                    print(String(format: "Draft [%6.2f-%6.2f] %@, %@: %@",
+                                 utterance.start, utterance.end, draft.speaker(utterance.speaker)?.name ?? "?", arrival, utterance.text))
+                }
+                previous = draft.utterances
+            }
+            let runner = LiveSessionRunner(host: host)
+
+            let player = try Self.launch("/usr/bin/afplay", ["-v", "0.25", fixture.audio.path])
+            let sourceApp = try await Self.sourceApp(pid: player.processIdentifier)
+            try runner.start(
+                sourceApp: sourceApp,
+                language: .english,
+                folder: folder,
+                drafting: Drafting(voiceActivity: voiceActivity, transcriber: { transcriber })
+            )
+            while player.isRunning {
+                try await Task.sleep(for: .milliseconds(200))
+            }
+            try await Task.sleep(for: .seconds(1))
+            let drafted = host.drafts.last?.draft.utterances ?? []
+            runner.stop()
+            try await Self.waitUntilIdle(runner)
+            let transcript = try #require(host.finalized)
+
+            let latencies = host.drafts.compactMap(\.latency)
+            let draftWER = WordErrorRate(reference: fixture.text, hypothesis: drafted.map(\.text).joined(separator: " "))
+            print("Draft Utterances before Stop: \(drafted.count); saves: \(host.drafts.count); \(draftWER)")
+            for utterance in transcript.utterances {
+                print(String(format: "Final [%6.2f-%6.2f] %@: %@", utterance.start, utterance.end, transcript.speaker(utterance.speaker)?.name ?? "?", utterance.text))
+            }
+            #expect(host.drafts.first.map { $0.draft.utterances.isEmpty && $0.latency == nil } == true)
+            #expect(drafted.count >= 2)
+            #expect(latencies.allSatisfy { $0 <= DraftLatency.target })
+            #expect(draftWER.rate <= 0.25, "\(draftWER)")
+            #expect(transcript.stage == .finalized)
+            #expect(host.calls == ["finalize"])
+        }
+
         @Test func silenceOnBothTracksWarnsThenStopsAndFinalizes() async throws {
             let folder = URL.temporaryDirectory.appending(path: "escriba-live-session-\(UUID().uuidString)", directoryHint: .isDirectory)
             let silence = URL.temporaryDirectory.appending(path: "escriba-silence-\(UUID().uuidString).caf")
@@ -183,6 +233,8 @@ extension Golden {
 private final class FakeLiveSessionHost: LiveSessionHost {
     private(set) var calls: [String] = []
     private(set) var finalized: Transcript?
+    private(set) var drafts: [(draft: Transcript, latency: Duration?)] = []
+    var onDraft: (Transcript, Duration?) -> Void = { _, _ in }
     private let finalizer: LiveSessionFinalizer?
 
     init(finalizer: LiveSessionFinalizer?) {
@@ -191,6 +243,11 @@ private final class FakeLiveSessionHost: LiveSessionHost {
 
     func showSilenceWarning(until: Date) { calls.append("warning") }
     func hideSilenceWarning() { calls.append("hide") }
+
+    func keepDraft(_ draft: Transcript, latency: Duration?) {
+        drafts.append((draft, latency))
+        onDraft(draft, latency)
+    }
     func failed(_ error: any Error) { calls.append("failed: \(error)") }
 
     func finalize(_ recorded: Transcript, folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws {

@@ -5,6 +5,7 @@ struct LibraryView: View {
     static let windowID = "library"
 
     @Environment(LibraryModel.self) private var library
+    @Environment(LiveSessionFeature.self) private var liveSession
     @Environment(\.appearsActive) private var appearsActive
     @State private var isTargeted = false
     @State private var renaming: Transcript?
@@ -18,8 +19,12 @@ struct LibraryView: View {
             List(visible, selection: $library.selection) { transcript in
                 TranscriptRow(transcript: transcript)
                     .contextMenu {
+                        // The running Live Session keeps saving its draft under its own title until Finalize.
+                        let isLive = transcript.id == liveSession.transcriptID
                         Button("Rename…") { startRenaming(transcript) }
+                            .disabled(isLive)
                         Button("Delete…", role: .destructive) { deleting = transcript }
+                            .disabled(isLive)
                     }
             }
             .searchable(text: $library.searchText, placement: .sidebar, prompt: "Search titles and text")
@@ -29,6 +34,7 @@ struct LibraryView: View {
                 }
             }
             .onDeleteCommand {
+                guard library.selection != liveSession.transcriptID else { return }
                 deleting = library.transcripts.first { $0.id == library.selection }
             }
             .navigationSplitViewColumnWidth(min: 200, ideal: 240)

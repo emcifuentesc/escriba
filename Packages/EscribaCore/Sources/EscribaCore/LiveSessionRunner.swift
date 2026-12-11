@@ -2,11 +2,16 @@ import Foundation
 import Observation
 import os
 
-/// What a `LiveSessionRunner` needs from the app: the silence warning, Finalize, and somewhere to report failures.
+/// What a `LiveSessionRunner` needs from the app: the silence warning, the Draft Transcript, Finalize, and somewhere to
+/// report failures.
 @MainActor
 public protocol LiveSessionHost: AnyObject {
     func showSilenceWarning(until: Date)
     func hideSilenceWarning()
+    /// Keeps the Draft Transcript in the Library as it grows: once when the session starts, then after each Utterance.
+    /// `latency` is how long after its speech ended the newest Utterance arrived; nil for the first save and for
+    /// Utterances a pause or Stop ended.
+    func keepDraft(_ draft: Transcript, latency: Duration?)
     /// Keeps `recorded` in the Library, then Finalizes its tracks in `folder`.
     func finalize(_ recorded: Transcript, folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws
     func failed(_ error: any Error)
@@ -23,7 +28,7 @@ public final class LiveSessionRunner {
     @ObservationIgnored private weak var host: (any LiveSessionHost)?
     @ObservationIgnored private let tickInterval: Duration
     @ObservationIgnored private let now: @MainActor () -> ContinuousClock.Instant
-    @ObservationIgnored private var starting: (id: UUID, sourceApp: SourceApp, language: Language, folder: URL)?
+    @ObservationIgnored private var starting: (id: UUID, sourceApp: SourceApp, language: Language, folder: URL, drafting: Drafting?)?
     @ObservationIgnored private var startError: (any Error)?
     @ObservationIgnored private var recorded: Transcript?
     @ObservationIgnored private var ticking: Task<Void, Never>?
@@ -43,19 +48,20 @@ public final class LiveSessionRunner {
         self.activity = activity
     }
 
-    /// Starts recording `sourceApp` and the microphone into `folder`. Does nothing unless idle; on failure `folder` is
-    /// removed and the session stays idle.
+    /// Starts recording `sourceApp` and the microphone into `folder`, with a Draft Transcript when given `drafting`.
+    /// Does nothing unless idle; on failure `folder` is removed and the session stays idle.
     public func start(
         id: UUID = UUID(),
         sourceApp: SourceApp,
         language: Language,
         folder: URL,
         silenceTimeout: Duration = LiveSession.defaultSilenceTimeout,
-        silenceGrace: Duration = LiveSession.defaultSilenceGrace
+        silenceGrace: Duration = LiveSession.defaultSilenceGrace,
+        drafting: Drafting? = nil
     ) throws {
         guard session.state == .idle else { return }
         session = LiveSession(silenceTimeout: silenceTimeout, silenceGrace: silenceGrace)
-        starting = (id, sourceApp, language, folder)
+        starting = (id, sourceApp, language, folder, drafting)
         send(.start)
         if let startError {
             self.startError = nil
@@ -88,10 +94,18 @@ public final class LiveSessionRunner {
             guard let starting else { return .startFailed }
             self.starting = nil
             do {
-                recording = try LiveSessionRecording(
-                    id: starting.id, sourceApp: starting.sourceApp, language: starting.language, folder: starting.folder
-                )
+                let recording = try LiveSessionRecording(
+                    id: starting.id,
+                    sourceApp: starting.sourceApp,
+                    language: starting.language,
+                    folder: starting.folder,
+                    drafting: starting.drafting
+                ) { [weak self] draft, utterance, latency in
+                    self?.draftGrew(draft, by: utterance, latency: latency)
+                }
+                self.recording = recording
                 Self.log.info("Live Session started on \(starting.sourceApp.name, privacy: .public)")
+                host?.keepDraft(recording.draft, latency: nil)
                 return nil
             } catch {
                 try? FileManager.default.removeItem(at: starting.folder)
@@ -124,6 +138,16 @@ public final class LiveSessionRunner {
             finalize()
             return nil
         }
+    }
+
+    private func draftGrew(_ draft: Transcript, by utterance: Utterance, latency: Duration?) {
+        let role = draft.speaker(utterance.speaker)?.role.rawValue ?? "?"
+        if let latency {
+            Self.log.info("Draft Utterance on \(role, privacy: .public) after \(latency.timeInterval * 1000, format: .fixed(precision: 0)) ms")
+        } else {
+            Self.log.info("Draft Utterance on \(role, privacy: .public), ended by a pause or Stop")
+        }
+        host?.keepDraft(draft, latency: latency)
     }
 
     private func finishCapture() {

@@ -53,6 +53,13 @@ public struct Transcript: Sendable, Equatable, Identifiable, Codable {
     public var duration: TimeInterval { utterances.last?.end ?? 0 }
 
     public func speaker(_ id: Speaker.ID) -> Speaker? { speakers.first { $0.id == id } }
+
+    /// Adds an Utterance to a Draft Transcript in start order, adding its temporary Speaker on first use.
+    mutating func insertDraft(_ utterance: Utterance, by speaker: Speaker) {
+        precondition(stage == .draft && utterance.speaker == speaker.id)
+        if self.speaker(speaker.id) == nil { speakers.append(speaker) }
+        utterances.insert(utterance, at: utterances.firstIndex { $0.start > utterance.start } ?? utterances.endIndex)
+    }
 }
 
 /// One distinct voice within a single Transcript.

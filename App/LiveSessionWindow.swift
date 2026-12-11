@@ -20,7 +20,7 @@ struct LiveSessionWindow: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Start a Live Session").font(.title2.bold())
-                Text("Escriba records the app your meeting is in and your microphone, then transcribes both when you stop.")
+                Text("Escriba records the app your meeting is in and your microphone, shows a Draft Transcript as people speak, and settles the Speakers when you stop.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

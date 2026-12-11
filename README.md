@@ -52,6 +52,7 @@ It takes a few minutes. The first run downloads the diarization models into the 
 
 - every fixture is transcribed as a File Transcription within its word error rate, with one Speaker per voice and every Utterance on the right Speaker. The English conversation is longer than 30 s, so a word lost or repeated where two chunks meet counts against it.
 - the dictation fixture is inserted within 150 ms of releasing the hotkey, five times, after an idle long enough for the GPU to clock down. It is also inserted within 150 ms while a long File Transcription is running, because the Queue yields to Dictation. The same run without yielding prints how long Dictation waits behind the chunk in flight.
+- during a Live Session, each Draft Utterance arrives within 1 s of the speaker pausing. The dictation fixture is fed three times, with silence after each, at real-time pace through the real Silero VAD and transcriber. The first run downloads the Silero model.
 - Spanish dictated with the Active Language set to Spanish and to Auto comes out as the Spanish spoken.
 - an hour of audio is Finalized with diarization within 90 s, measured on the English conversation repeated to about five minutes. The target is for an M3 Pro.
 - subtitle cues line up with the real word timestamps. The exports are written to a temporary folder for external tools to parse.
@@ -70,7 +71,7 @@ To add a fixture, add its script to `generate.swift` and run it. It writes the a
 
 Real recordings go in `Packages/EscribaCore/Tests/GoldenAudio/private/`, only with the consent of everyone in them. The folder is gitignored, and the suite runs whatever is in it the same way, each with its `.txt` and an optional `.json`. Its README describes the format.
 
-Tests that record from the real microphone or System Audio play sound and need Microphone and System Audio Recording access for the terminal, so they also need `ESCRIBA_CAPTURE_TESTS=1`. The Live Session tests play fixtures with `afplay` and tap them as the Source App. One has `say` speak in another process meanwhile and checks that the Source App track holds the fixture's words and none of `say`'s, then Finalizes both tracks with the microphone as Me. One pauses part way and checks that what played while paused is in neither the tracks nor the Transcript. One plays silence and checks the silence warning and auto-stop:
+Tests that record from the real microphone or System Audio play sound and need Microphone and System Audio Recording access for the terminal, so they also need `ESCRIBA_CAPTURE_TESTS=1`. The Live Session tests play fixtures with `afplay` and tap them as the Source App. One has `say` speak in another process meanwhile and checks that the Source App track holds the fixture's words and none of `say`'s, then Finalizes both tracks with the microphone as Me. One pauses part way and checks that what played while paused is in neither the tracks nor the Transcript. One plays the English conversation quietly with the Draft Transcript on, prints each Draft Utterance and its latency as it arrives, then the Finalized Transcript. One plays silence and checks the silence warning and auto-stop:
 
 ```sh
 ESCRIBA_CAPTURE_TESTS=1 ESCRIBA_MODEL_FOLDER=/path/to/bundle swift test --filter "Golden|MicrophoneCapture"
