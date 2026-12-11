@@ -51,7 +51,7 @@ struct LibraryView: View {
                     .allowsHitTesting(false)
             }
         }
-        .alert("Couldn't Transcribe", isPresented: Binding(
+        .alert("Something Went Wrong", isPresented: Binding(
             get: { library.failure != nil },
             set: { if !$0 { library.failure = nil } }
         )) {

@@ -96,6 +96,29 @@ final class LibraryModel {
         }
     }
 
+    func export(_ transcript: Transcript, as format: ExportFormat) {
+        let panel = NSSavePanel()
+        panel.title = "Export \(format.displayName)"
+        panel.prompt = "Export"
+        panel.nameFieldStringValue = "\(Self.fileName(for: transcript.title)).\(format.fileExtension)"
+        panel.allowedContentTypes = UTType(filenameExtension: format.fileExtension).map { [$0] } ?? []
+        panel.isExtensionHidden = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try Exporter.export(transcript, format: format).write(to: url, atomically: true, encoding: .utf8)
+            Self.log.info("Exported \(format.rawValue, privacy: .public) to \(url.path, privacy: .private)")
+        } catch {
+            Self.log.error("Exporting \(format.rawValue, privacy: .public) failed: \(error, privacy: .public)")
+            failure = "Escriba couldn't export \(transcript.title): \(error.localizedDescription)"
+        }
+    }
+
+    /// Path separators would make the save panel suggest a folder, so they become dashes.
+    private static func fileName(for title: String) -> String {
+        let name = title.replacing(/[\/:]/, with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "Transcript" : name
+    }
+
     /// Waits while the model is still being checked, downloaded or loaded, as it is right after launch.
     private func readyTranscriber() async throws -> (any Transcriber)? {
         while true {
