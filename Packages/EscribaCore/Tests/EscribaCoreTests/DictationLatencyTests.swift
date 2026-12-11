@@ -25,7 +25,13 @@ struct DictationLatencyTests {
         capture.recording = samples
         let pasteboard = NSPasteboard(name: .init("escriba-latency-\(UUID().uuidString)"))
         let inserter = SpyInserter(PasteboardTextInserter(pasteboard: pasteboard, restoreDelay: .zero) {})
-        let runner = DictationRunner(capture: capture, inserter: inserter, indicator: FakeIndicator(), transcriber: { transcriber })
+        let runner = DictationRunner(
+            capture: capture,
+            inserter: inserter,
+            indicator: FakeIndicator(),
+            transcriber: { transcriber },
+            activeLanguage: { .english }
+        )
 
         var latencies: [Duration] = []
         for _ in 0..<5 {

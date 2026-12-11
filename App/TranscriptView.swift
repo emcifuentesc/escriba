@@ -28,7 +28,7 @@ struct TranscriptView: View {
             Text(transcript.title).font(.title2.bold())
             Text([
                 transcript.createdAt.formatted(date: .abbreviated, time: .shortened),
-                transcript.language.displayName,
+                transcript.language.name,
                 Duration.seconds(transcript.duration).formatted(.time(pattern: .minuteSecond)),
             ].joined(separator: " · "))
             .foregroundStyle(.secondary)
@@ -65,11 +65,5 @@ private struct UtteranceRow: View {
                 Text(utterance.text).textSelection(.enabled)
             }
         }
-    }
-}
-
-private extension Language {
-    var displayName: String {
-        self == .auto ? "Auto" : Locale.current.localizedString(forLanguageCode: rawValue) ?? rawValue
     }
 }

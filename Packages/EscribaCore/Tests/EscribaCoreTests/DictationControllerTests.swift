@@ -2,100 +2,188 @@ import Foundation
 import Testing
 @testable import EscribaCore
 
-struct DictationControllerTests {
-    @Test func holdStartsListeningWithTheIndicator() {
-        var controller = DictationController()
+/// A controller driven by a hand-advanced clock.
+struct Timeline {
+    var controller = DictationController()
+    var now = ContinuousClock.now
 
-        #expect(controller.handle(.hotkeyDown) == [.showIndicator, .startCapture])
-        #expect(controller.state == .listening)
+    var state: DictationState { controller.state }
+
+    mutating func send(_ event: DictationEvent, after delay: Duration = .zero) -> [DictationEffect] {
+        now += delay
+        return controller.handle(event, at: now)
     }
 
-    @Test func releaseTranscribesInTheActiveLanguage() {
-        var controller = DictationController(activeLanguage: .spanish)
-        _ = controller.handle(.hotkeyDown)
+    static let hold = Duration.seconds(2)
+    static let tap = Duration.milliseconds(100)
 
-        #expect(controller.handle(.hotkeyUp) == [.hideIndicator, .stopCaptureAndTranscribe(.spanish)])
-        #expect(controller.state == .transcribing)
+    static func `in`(_ state: DictationState) -> Timeline {
+        var timeline = Timeline()
+        switch state {
+        case .idle:
+            break
+        case .holding:
+            _ = timeline.send(.hotkeyDown)
+        case .tapped:
+            _ = timeline.send(.hotkeyDown)
+            _ = timeline.send(.hotkeyUp, after: tap)
+        case .locked:
+            _ = timeline.send(.hotkeyDown)
+            _ = timeline.send(.hotkeyUp, after: tap)
+            _ = timeline.send(.hotkeyDown, after: tap)
+        case .transcribing:
+            _ = timeline.send(.hotkeyDown)
+            _ = timeline.send(.hotkeyUp, after: hold)
+        }
+        return timeline
+    }
+}
+
+struct DictationControllerTests {
+    @Test func holdStartsListeningWithTheIndicator() {
+        var timeline = Timeline()
+
+        #expect(timeline.send(.hotkeyDown) == [.showIndicator(.holding), .startCapture])
+        #expect(timeline.state == .holding(since: timeline.now))
+    }
+
+    @Test func releaseAfterAHoldTranscribes() {
+        var timeline = Timeline.in(.holding(since: .now))
+
+        #expect(timeline.send(.hotkeyUp, after: Timeline.hold) == [.hideIndicator, .stopCaptureAndTranscribe])
+        #expect(timeline.state == .transcribing)
+    }
+
+    @Test func releaseRightAtTheLongestTapIsAHold() {
+        var timeline = Timeline.in(.holding(since: .now))
+
+        #expect(timeline.send(.hotkeyUp, after: DictationController.longestTap) == [.hideIndicator, .stopCaptureAndTranscribe])
+    }
+
+    @Test func quickReleaseWaitsForASecondTapWhileStillListening() {
+        var timeline = Timeline.in(.holding(since: .now))
+
+        #expect(timeline.send(.hotkeyUp, after: Timeline.tap) == [.startTapWindow])
+        #expect(timeline.state == .tapped(at: timeline.now))
+    }
+
+    @Test func doubleTapLocksListeningOn() {
+        var timeline = Timeline.in(.tapped(at: .now))
+
+        #expect(timeline.send(.hotkeyDown, after: Timeline.tap) == [.showIndicator(.locked)])
+        #expect(timeline.state == .locked)
+        #expect(timeline.send(.hotkeyUp, after: Timeline.hold).isEmpty)
+        #expect(timeline.state == .locked)
+    }
+
+    @Test func secondPressRightAtTheGapStillLocks() {
+        var timeline = Timeline.in(.tapped(at: .now))
+
+        #expect(timeline.send(.hotkeyDown, after: DictationController.doubleTapGap) == [.showIndicator(.locked)])
+    }
+
+    @Test func nextTapWhileLockedCommits() {
+        var timeline = Timeline.in(.locked)
+
+        #expect(timeline.send(.hotkeyDown, after: .seconds(10)) == [.hideIndicator, .stopCaptureAndTranscribe])
+        #expect(timeline.state == .transcribing)
+        #expect(timeline.send(.hotkeyUp, after: Timeline.tap).isEmpty)
+        #expect(timeline.send(.transcribed("Hola.")) == [.insert("Hola.")])
+        #expect(timeline.state == .idle)
+    }
+
+    @Test func singleTapIsDiscardedOnceTheWindowRunsOut() {
+        var timeline = Timeline.in(.tapped(at: .now))
+
+        #expect(timeline.send(.tapWindowElapsed, after: DictationController.doubleTapGap) == [.hideIndicator, .cancelCapture])
+        #expect(timeline.state == .idle)
+    }
+
+    @Test func pressAfterAMissedWindowStartsAFreshHold() {
+        var timeline = Timeline.in(.tapped(at: .now))
+
+        #expect(timeline.send(.hotkeyDown, after: .seconds(1)) == [.cancelCapture, .showIndicator(.holding), .startCapture])
+        #expect(timeline.state == .holding(since: timeline.now))
+    }
+
+    @Test func anotherKeyBetweenTapsCancels() {
+        var timeline = Timeline.in(.tapped(at: .now))
+
+        #expect(timeline.send(.otherKeyDown) == [.hideIndicator, .cancelCapture])
+        #expect(timeline.state == .idle)
+    }
+
+    @Test func typingWhileLockedKeepsListening() {
+        var timeline = Timeline.in(.locked)
+
+        #expect(timeline.send(.otherKeyDown).isEmpty)
+        #expect(timeline.state == .locked)
     }
 
     @Test func transcribedTextIsInsertedTrimmed() {
-        var controller = DictationController()
-        _ = controller.handle(.hotkeyDown)
-        _ = controller.handle(.hotkeyUp)
+        var timeline = Timeline.in(.transcribing)
 
-        #expect(controller.handle(.transcribed(" Hello there.\n")) == [.insert("Hello there.")])
-        #expect(controller.state == .idle)
+        #expect(timeline.send(.transcribed(" Hello there.\n")) == [.insert("Hello there.")])
+        #expect(timeline.state == .idle)
     }
 
     @Test(arguments: ["", "  \n"])
     func silenceInsertsNothing(text: String) {
-        var controller = DictationController()
-        _ = controller.handle(.hotkeyDown)
-        _ = controller.handle(.hotkeyUp)
+        var timeline = Timeline.in(.transcribing)
 
-        #expect(controller.handle(.transcribed(text)).isEmpty)
-        #expect(controller.state == .idle)
+        #expect(timeline.send(.transcribed(text)).isEmpty)
+        #expect(timeline.state == .idle)
     }
 
     @Test func failedTranscriptionReturnsToIdle() {
-        var controller = DictationController()
-        _ = controller.handle(.hotkeyDown)
-        _ = controller.handle(.hotkeyUp)
+        var timeline = Timeline.in(.transcribing)
 
-        #expect(controller.handle(.transcriptionFailed).isEmpty)
-        #expect(controller.state == .idle)
+        #expect(timeline.send(.transcriptionFailed).isEmpty)
+        #expect(timeline.state == .idle)
     }
 
     @Test func anotherKeyWhileHoldingCancelsWithoutTranscribing() {
-        var controller = DictationController()
-        _ = controller.handle(.hotkeyDown)
+        var timeline = Timeline.in(.holding(since: .now))
 
-        #expect(controller.handle(.otherKeyDown) == [.hideIndicator, .cancelCapture])
-        #expect(controller.state == .idle)
-        #expect(controller.handle(.hotkeyUp).isEmpty)
+        #expect(timeline.send(.otherKeyDown) == [.hideIndicator, .cancelCapture])
+        #expect(timeline.state == .idle)
+        #expect(timeline.send(.hotkeyUp, after: Timeline.hold).isEmpty)
     }
 
-    @Test func microphoneFailureHidesTheIndicator() {
-        var controller = DictationController()
-        _ = controller.handle(.hotkeyDown)
+    @Test(arguments: [DictationState.holding(since: .now), .tapped(at: .now), .locked])
+    func microphoneFailureHidesTheIndicator(state: DictationState) {
+        var timeline = Timeline.in(state)
 
-        #expect(controller.handle(.captureFailed) == [.hideIndicator])
-        #expect(controller.state == .idle)
+        #expect(timeline.send(.captureFailed) == [.hideIndicator])
+        #expect(timeline.state == .idle)
     }
 
     @Test(arguments: [
         (DictationState.idle, DictationEvent.hotkeyUp),
         (.idle, .otherKeyDown),
+        (.idle, .tapWindowElapsed),
         (.idle, .transcribed("late")),
         (.idle, .transcriptionFailed),
         (.idle, .captureFailed),
-        (.listening, .hotkeyDown),
-        (.listening, .transcribed("early")),
+        (.holding(since: .now), .hotkeyDown),
+        (.holding(since: .now), .tapWindowElapsed),
+        (.holding(since: .now), .transcribed("early")),
+        (.tapped(at: .now), .hotkeyUp),
+        (.tapped(at: .now), .transcribed("early")),
+        (.locked, .hotkeyUp),
+        (.locked, .tapWindowElapsed),
+        (.locked, .transcribed("early")),
         (.transcribing, .hotkeyDown),
         (.transcribing, .hotkeyUp),
         (.transcribing, .otherKeyDown),
+        (.transcribing, .tapWindowElapsed),
     ])
     func strayEventsChangeNothing(state: DictationState, event: DictationEvent) {
-        var controller = DictationController.in(state)
+        var timeline = Timeline.in(state)
+        let before = timeline.state
 
-        #expect(controller.handle(event).isEmpty)
-        #expect(controller.state == state)
-    }
-}
-
-extension DictationController {
-    static func `in`(_ state: DictationState) -> DictationController {
-        var controller = DictationController()
-        switch state {
-        case .idle:
-            break
-        case .listening:
-            _ = controller.handle(.hotkeyDown)
-        case .transcribing:
-            _ = controller.handle(.hotkeyDown)
-            _ = controller.handle(.hotkeyUp)
-        }
-        return controller
+        #expect(timeline.send(event).isEmpty)
+        #expect(timeline.state == before)
     }
 }
 
