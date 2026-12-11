@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// One recorded track: the whole of a file, or one side (microphone or **Source App**) of a Live Session.
 public struct AudioTrack: Sendable {
@@ -12,8 +13,8 @@ public struct AudioTrack: Sendable {
     }
 }
 
-/// The pass that turns a recording into a final Transcript. Diarization arrives with #7; until then every
-/// Utterance belongs to one Speaker.
+/// The pass that turns a recording into a final Transcript: each track is diarized whole and transcribed in chunks,
+/// every word goes to the Speaker whose turn it falls in, and Speakers are numbered by first appearance.
 public struct Finalizer: Sendable {
     public struct Configuration: Sendable {
         /// The engine aligns clips up to 35 s and splits anything over 30 s itself, so chunks stay at or under 30 s
@@ -30,44 +31,56 @@ public struct Finalizer: Sendable {
     }
 
     private let transcriber: any Transcriber
+    private let diarizer: any Diarizer
     private let configuration: Configuration
 
-    public init(transcriber: any Transcriber, configuration: Configuration = Configuration()) {
+    public init(transcriber: any Transcriber, diarizer: any Diarizer, configuration: Configuration = Configuration()) {
         self.transcriber = transcriber
+        self.diarizer = diarizer
         self.configuration = configuration
     }
 
-    /// Transcribes every track and returns `prior` (which supplies the id, title, creation date and Original File)
-    /// with its Speakers and Utterances replaced, recorded in `language`.
-    /// `progress` gets the fraction of audio done, from 0 to 1.
+    /// Transcribes and diarizes every track and returns `prior` (which supplies the id, title, creation date and
+    /// Original File) with its Speakers and Utterances replaced, recorded in `language`.
+    /// Each track's voices are its own: the same person on two tracks is two Speakers.
+    /// `progress` gets the fraction of the work done, from 0 to 1.
     @concurrent
     public func finalize(
         tracks: [AudioTrack],
         language: Language,
         prior: Transcript,
-        progress: @Sendable (Double) -> Void = { _ in }
+        progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> Transcript {
-        let plans = tracks.map { track in
-            (track, ChunkPlan.ranges(
-                in: track.samples,
-                maxLength: samples(configuration.maxChunkSeconds),
-                searchLength: samples(configuration.cutSearchSeconds)
-            ))
-        }
-        let total = max(1, plans.reduce(0) { $0 + $1.0.samples.count })
-        var done = 0
-        var utterances: [Utterance] = []
+        let meter = ProgressMeter(trackLengths: tracks.map(\.samples.count), report: progress)
+        var drafts: [Draft] = []
+        var embeddings: [Voice: [Float]] = [:]
 
-        for (track, ranges) in plans {
-            var pieces: [Piece] = []
-            for range in ranges {
-                try Task.checkCancellation()
-                let transcription = try await transcriber.transcribe(Array(track.samples[range]), language: language)
-                pieces.append(Piece(transcription: transcription, range: range))
-                done += range.count
-                progress(Double(done) / Double(total))
+        for (index, track) in tracks.enumerated() {
+            // Diarization runs on the Neural Engine while the transcriber has the GPU, so the two overlap.
+            async let diarizing = diarizer.diarize(track.samples) { meter.diarized(index, fraction: $0) }
+            let pieces = try await transcribe(track, language: language) { meter.transcribed(index, samples: $0) }
+            let diarization = try await diarizing
+
+            let turns = diarization.turns.sorted { ($0.start, $0.end, $0.speakerKey) < ($1.start, $1.end, $1.speakerKey) }
+            drafts += group(pieces) { start, end in
+                Voice(track: index, key: SpeakerAttribution.turn(from: start, to: end, in: turns)?.speakerKey)
             }
-            utterances += group(pieces, speaker: Self.onlySpeaker.id)
+            for (key, embedding) in diarization.embeddings {
+                embeddings[Voice(track: index, key: key)] = embedding
+            }
+        }
+
+        drafts.sort { ($0.start, $0.voice.track) < ($1.start, $1.voice.track) }
+        var speakers: [Speaker] = []
+        var ids: [Voice: Speaker.ID] = [:]
+        let utterances = drafts.map { draft in
+            let id = ids[draft.voice] ?? {
+                let speaker = Speaker(id: speakers.count + 1, embedding: embeddings[draft.voice])
+                speakers.append(speaker)
+                ids[draft.voice] = speaker.id
+                return speaker.id
+            }()
+            return Utterance(speaker: id, start: draft.start, end: draft.end, text: draft.text, words: draft.words)
         }
 
         return Transcript(
@@ -75,15 +88,44 @@ public struct Finalizer: Sendable {
             title: prior.title,
             createdAt: prior.createdAt,
             language: language,
-            speakers: [Self.onlySpeaker],
-            utterances: utterances.sorted { $0.start < $1.start },
+            speakers: speakers,
+            utterances: utterances,
             originalFileBookmark: prior.originalFileBookmark
         )
     }
 
-    static let onlySpeaker = Speaker(id: 1)
+    private func transcribe(_ track: AudioTrack, language: Language, onChunk: (Int) -> Void) async throws -> [Piece] {
+        let ranges = ChunkPlan.ranges(
+            in: track.samples,
+            maxLength: samples(configuration.maxChunkSeconds),
+            searchLength: samples(configuration.cutSearchSeconds)
+        )
+        var pieces: [Piece] = []
+        for range in ranges {
+            try Task.checkCancellation()
+            let transcription = try await transcriber.transcribe(Array(track.samples[range]), language: language)
+            pieces.append(Piece(transcription: transcription, range: range))
+            onChunk(range.count)
+        }
+        return pieces
+    }
 
     private func samples(_ seconds: TimeInterval) -> Int { Int(seconds * AudioTrack.sampleRate) }
+
+    /// One diarized voice: the diarizer's key, scoped to its track. `key` is nil when the diarizer heard no one.
+    private struct Voice: Hashable {
+        let track: Int
+        let key: String?
+    }
+
+    /// An Utterance before its Speaker is numbered.
+    private struct Draft {
+        let voice: Voice
+        let start: TimeInterval
+        let end: TimeInterval
+        let text: String
+        let words: [TimedWord]
+    }
 
     /// One chunk's transcription, placed at its position in the track.
     private struct Piece {
@@ -99,41 +141,111 @@ public struct Finalizer: Sendable {
         }
     }
 
-    /// Cuts the track's words into Utterances at pauses. Chunks are contiguous and never overlap, so stitching is
-    /// concatenation: an Utterance may span a chunk boundary and no word appears twice.
-    private func group(_ pieces: [Piece], speaker: Speaker.ID) -> [Utterance] {
-        var utterances: [Utterance] = []
+    /// Cuts the track's words into Utterances at pauses and wherever the voice changes. Chunks are contiguous and never
+    /// overlap, so stitching is concatenation: an Utterance may span a chunk boundary and no word appears twice.
+    private func group(_ pieces: [Piece], voice: (TimeInterval, TimeInterval) -> Voice) -> [Draft] {
+        var drafts: [Draft] = []
         var current: [TimedWord] = []
+        var currentVoice: Voice?
 
         func flush() {
-            guard let first = current.first, let last = current.last else { return }
+            guard let first = current.first, let last = current.last, let currentVoice else { return }
             let text = current.map(\.text).joined(separator: " ")
-            utterances.append(Utterance(speaker: speaker, start: first.start, end: last.end, text: text, words: current))
+            drafts.append(Draft(voice: currentVoice, start: first.start, end: last.end, text: text, words: current))
             current = []
         }
 
         for piece in pieces {
             let words = piece.words
             guard !words.isEmpty else {
-                // Languages without word timestamps: the chunk's text is one Utterance spanning the chunk.
+                // Languages without word timestamps: the chunk's text is one Utterance spanning the chunk, and goes to
+                // the voice heard most in it.
                 flush()
                 let text = piece.transcription.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !text.isEmpty {
-                    utterances.append(Utterance(speaker: speaker, start: piece.start, end: piece.end, text: text, words: []))
+                    drafts.append(Draft(voice: voice(piece.start, piece.end), start: piece.start, end: piece.end, text: text, words: []))
                 }
                 continue
             }
             for word in words {
+                let wordVoice = voice(word.start, word.end)
                 if let previous = current.last, let first = current.first,
-                   word.start - previous.end >= configuration.pauseSeconds
+                   wordVoice != currentVoice
+                    || word.start - previous.end >= configuration.pauseSeconds
                     || (previous.end - first.start >= configuration.maxUtteranceSeconds && previous.endsSentence) {
                     flush()
                 }
                 current.append(word)
+                currentVoice = wordVoice
             }
         }
         flush()
-        return utterances
+        return drafts
+    }
+}
+
+/// Which diarization turn a stretch of speech belongs to.
+enum SpeakerAttribution {
+    /// The turn that overlaps `start...end` the longest. A span that overlaps none, such as a word in a gap between
+    /// turns, goes to the nearest turn. Ties go to the earliest turn in `turns`, so callers sort them first.
+    static func turn(from start: TimeInterval, to end: TimeInterval, in turns: [Diarization.Turn]) -> Diarization.Turn? {
+        var best: (turn: Diarization.Turn, overlap: TimeInterval, distance: TimeInterval)?
+        for turn in turns {
+            let overlap = max(0, min(end, turn.end) - max(start, turn.start))
+            let distance = max(0, turn.start - end, start - turn.end)
+            if let current = best, overlap < current.overlap || (overlap == current.overlap && distance >= current.distance) {
+                continue
+            }
+            best = (turn, overlap, distance)
+        }
+        return best?.turn
+    }
+}
+
+/// Adds up transcription and diarization progress across tracks into one fraction that never goes back.
+private final class ProgressMeter: Sendable {
+    /// Diarization's share of each track's work: on an M3 Pro it takes about as long as transcription.
+    private static let diarizationShare = 0.5
+
+    private struct State {
+        var transcribed: [Int]
+        var diarized: [Double]
+        var reported = 0.0
+    }
+
+    private let lengths: [Int]
+    private let total: Double
+    private let state: Mutex<State>
+    private let report: @Sendable (Double) -> Void
+
+    init(trackLengths: [Int], report: @escaping @Sendable (Double) -> Void) {
+        lengths = trackLengths
+        total = Double(max(1, trackLengths.reduce(0, +)))
+        state = Mutex(State(transcribed: trackLengths.map { _ in 0 }, diarized: trackLengths.map { _ in 0 }))
+        self.report = report
+    }
+
+    func transcribed(_ track: Int, samples: Int) {
+        update { $0.transcribed[track] += samples }
+    }
+
+    func diarized(_ track: Int, fraction: Double) {
+        update { $0.diarized[track] = max($0.diarized[track], min(fraction, 1)) }
+    }
+
+    private func update(_ change: (inout State) -> Void) {
+        state.withLock { state in
+            change(&state)
+            var done = 0.0
+            for track in lengths.indices {
+                done += (1 - Self.diarizationShare) * Double(state.transcribed[track])
+                done += Self.diarizationShare * state.diarized[track] * Double(lengths[track])
+            }
+            let fraction = min(1, done / total)
+            guard fraction > state.reported else { return }
+            state.reported = fraction
+            report(fraction)
+        }
     }
 }
 

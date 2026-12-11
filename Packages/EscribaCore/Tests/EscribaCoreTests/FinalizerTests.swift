@@ -11,7 +11,7 @@ import Testing
         #expect(speech.duration > 100)
         let transcriber = WordSampleTranscriber()
 
-        let transcript = try await Finalizer(transcriber: transcriber)
+        let transcript = try await Finalizer(transcriber: transcriber, diarizer: OneVoiceDiarizer())
             .finalize(tracks: [speech.track], language: .english, prior: Transcript(title: "Talk", language: .english))
 
         let chunks = transcriber.chunkLengths
@@ -26,14 +26,14 @@ import Testing
         }
     }
 
-    @Test func recordsTheLanguageOneSpeakerAndThePriorIdentity() async throws {
+    @Test func recordsTheLanguageTheSpeakerAndThePriorIdentity() async throws {
         let prior = Transcript(title: "Interview", language: .auto, originalFileBookmark: Data([1, 2, 3]))
 
-        let transcript = try await Finalizer(transcriber: WordSampleTranscriber())
+        let transcript = try await Finalizer(transcriber: WordSampleTranscriber(), diarizer: OneVoiceDiarizer())
             .finalize(tracks: [SyntheticSpeech(wordCount: 20).track], language: .spanish, prior: prior)
 
         #expect(transcript.language == .spanish)
-        #expect(transcript.speakers == [Speaker(id: 1)])
+        #expect(transcript.speakers == [Speaker(id: 1, embedding: OneVoiceDiarizer.embedding)])
         #expect(transcript.speakers.first?.name == "Speaker 1")
         #expect(transcript.utterances.allSatisfy { $0.speaker == 1 })
         #expect(transcript.id == prior.id)
@@ -45,7 +45,7 @@ import Testing
     @Test func utterancesEndAtPausesAndKeepTheirWordsText() async throws {
         let speech = SyntheticSpeech(gaps: [0.2, 0.3, 1.5, 0.2, 0.9, 0.1])
 
-        let transcript = try await Finalizer(transcriber: WordSampleTranscriber())
+        let transcript = try await Finalizer(transcriber: WordSampleTranscriber(), diarizer: OneVoiceDiarizer())
             .finalize(tracks: [speech.track], language: .english, prior: Transcript(title: "", language: .english))
 
         #expect(transcript.utterances.map(\.text) == ["w0 w1 w2", "w3 w4", "w5 w6"])
@@ -57,7 +57,7 @@ import Testing
     @Test func languagesWithoutWordTimesGetOneUtterancePerChunk() async throws {
         let speech = SyntheticSpeech(wordCount: 100)
 
-        let transcript = try await Finalizer(transcriber: WordSampleTranscriber(wordTimes: false))
+        let transcript = try await Finalizer(transcriber: WordSampleTranscriber(wordTimes: false), diarizer: OneVoiceDiarizer())
             .finalize(tracks: [speech.track], language: .japanese, prior: Transcript(title: "", language: .japanese))
 
         #expect(transcript.utterances.count >= 3)
@@ -70,7 +70,7 @@ import Testing
     @Test func reportsProgressUpToOne() async throws {
         let reported = Mutex<[Double]>([])
 
-        _ = try await Finalizer(transcriber: WordSampleTranscriber())
+        _ = try await Finalizer(transcriber: WordSampleTranscriber(), diarizer: OneVoiceDiarizer())
             .finalize(tracks: [SyntheticSpeech(wordCount: 100).track], language: .english,
                       prior: Transcript(title: "", language: .english)) { fraction in
                 reported.withLock { $0.append(fraction) }
@@ -85,11 +85,11 @@ import Testing
     @Test func silenceGivesNoUtterances() async throws {
         let silence = AudioTrack(samples: [Float](repeating: 0, count: 5 * Self.rate))
 
-        let transcript = try await Finalizer(transcriber: WordSampleTranscriber())
+        let transcript = try await Finalizer(transcriber: WordSampleTranscriber(), diarizer: OneVoiceDiarizer())
             .finalize(tracks: [silence], language: .auto, prior: Transcript(title: "", language: .auto))
 
         #expect(transcript.utterances.isEmpty)
-        #expect(transcript.speakers.count == 1)
+        #expect(transcript.speakers.isEmpty)
     }
 
     @Test func chunksCutInTheMiddleOfTheQuietestStretch() {

@@ -12,6 +12,8 @@ On first launch Escriba downloads the model bundle (about 485 MB) from a pinned 
 
 The bundle is not published yet, so for now Escriba asks for a custom model folder in Settings. Point it at a bundle exported with cohere-metal's `tools/export.py` at the commit in the manifest.
 
+Telling Speakers apart uses [FluidAudio](https://github.com/FluidInference/FluidAudio)'s offline diarization models (about 22 MB). Escriba downloads them the first time it transcribes a file, into `~/Library/Application Support/Escriba/models/diarization/`, from the Hugging Face revision that the pinned FluidAudio release names.
+
 ## Build
 
 You need Xcode 27 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen). The Xcode project is generated from `project.yml` and is not checked in. Xcode 26 builds the app only with `MACOSX_DEPLOYMENT_TARGET=26.0`, and it compiles cohere-metal's Metal kernels into a library instead of copying the sources the engine compiles at runtime, so the model fails to load.
@@ -49,6 +51,12 @@ The Dictation language test checks that a Spanish clip dictated with the Active 
 ESCRIBA_MODEL_FOLDER=/path/to/bundle ESCRIBA_SPANISH_CLIP=/path/to/spanish.wav swift test --filter DictationLanguageTests
 ```
 
+The diarization test needs a clip for each of two or more different voices, in one language. It downloads the diarization models on its first run, cuts each clip in two, takes turns with the halves, and checks that every Utterance goes to the right Speaker, one per voice. It also prints how long diarization and Finalize take, scaled to an hour of audio:
+
+```sh
+ESCRIBA_MODEL_FOLDER=/path/to/bundle ESCRIBA_SPEAKER_CLIPS=/path/to/a.wav:/path/to/b.wav swift test --filter FluidAudioDiarizerEngineTests
+```
+
 The microphone test records 2 s from the default input and needs microphone access for the terminal:
 
 ```sh
@@ -68,6 +76,8 @@ The menu's Recent Dictations lists the last 20 Dictations since launch; choose o
 Escriba transcribes with **Cohere Transcribe 2.0 Nano** by [Cohere Labs](https://cohere.com/research), licensed under the Apache License 2.0. The model weights are Cohere's and are not covered by Escriba's MIT license. The bundle Escriba downloads was converted from Cohere's checkpoint for use with cohere-metal.
 
 The transcription engine is [cohere-metal](https://github.com/BradleyFarquharson/cohere-metal) by Bradley Farquharson, licensed under the MIT License.
+
+Diarization runs on [FluidAudio](https://github.com/FluidInference/FluidAudio) by Fluid Inference, licensed under the Apache License 2.0. Its diarization models are Fluid Inference's modified Core ML conversions of [pyannote speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) (pyannote, WeSpeaker) with PLDA parameters from BUT Speech@FIT, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## License
 

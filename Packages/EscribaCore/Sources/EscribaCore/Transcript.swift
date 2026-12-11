@@ -42,16 +42,20 @@ public struct Speaker: Sendable, Equatable, Identifiable, Codable {
     public let id: Int
     /// The **Speaker Label** the user gave this Speaker, if any.
     public var label: String?
+    /// The voice embedding diarization measured for this Speaker, kept for recognizing them across Transcripts later.
+    /// Nil when diarization heard no voice.
+    public let embedding: [Float]?
 
-    public init(id: Int, label: String? = nil) {
+    public init(id: Int, label: String? = nil, embedding: [Float]? = nil) {
         self.id = id
         self.label = label
+        self.embedding = embedding
     }
 
     public var name: String { label ?? "Speaker \(id)" }
 }
 
-/// A continuous stretch of speech from one Speaker, bounded by pauses.
+/// A continuous stretch of speech from one Speaker, bounded by pauses and by changes of Speaker.
 public struct Utterance: Sendable, Equatable, Codable {
     public var speaker: Speaker.ID
     /// Seconds from the start of the recording.

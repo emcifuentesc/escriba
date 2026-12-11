@@ -10,7 +10,7 @@ import Testing
             title: title,
             createdAt: createdAt,
             language: .spanish,
-            speakers: [Speaker(id: 1)],
+            speakers: [Speaker(id: 1, embedding: [0.25, -1, 3.5])],
             utterances: [
                 Utterance(speaker: 1, start: 0.5, end: 1.2, text: "Hola a todos.", words: [
                     TimedWord(text: "Hola", start: 0.5, end: 0.7),
