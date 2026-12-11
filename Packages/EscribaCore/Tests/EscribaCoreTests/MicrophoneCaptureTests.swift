@@ -3,8 +3,8 @@ import Testing
 @testable import EscribaCore
 
 /// Records the real microphone, so it runs only on request and with microphone access:
-/// `ESCRIBA_MIC_TEST=1 swift test --filter MicrophoneCapture`
-@Suite(.enabled(if: ProcessInfo.processInfo.environment["ESCRIBA_MIC_TEST"] != nil, "needs ESCRIBA_MIC_TEST and a microphone"), .serialized)
+/// `ESCRIBA_CAPTURE_TESTS=1 swift test --filter MicrophoneCapture`
+@Suite(.enabled(if: GoldenAudio.captureTestsRequested, "needs ESCRIBA_CAPTURE_TESTS=1 and a microphone"), .serialized)
 @MainActor
 struct MicrophoneCaptureTests {
     @Test func recordsSixteenKilohertzMono() async throws {
