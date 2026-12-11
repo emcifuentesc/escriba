@@ -18,19 +18,23 @@ public protocol LiveSessionHost: AnyObject {
 }
 
 /// Feeds events to a `LiveSession` state machine and carries out the effects it asks for: the recording, a tick
-/// with both tracks' levels while it records, the silence warning, and Finalize.
+/// with both tracks' levels while it records, the silence warning, and Finalize, including Finalize of an interrupted
+/// session.
 @MainActor @Observable
 public final class LiveSessionRunner {
     public private(set) var session = LiveSession()
-    /// The session being recorded or Finalized; nil when idle.
+    /// The session being recorded or Finalized; nil when idle or recovering.
     public private(set) var recording: LiveSessionRecording?
+    /// The Draft Transcript of the interrupted session being Finalized; nil unless recovering.
+    public private(set) var recovering: Transcript?
 
     @ObservationIgnored private weak var host: (any LiveSessionHost)?
     @ObservationIgnored private let tickInterval: Duration
     @ObservationIgnored private let now: @MainActor () -> ContinuousClock.Instant
     @ObservationIgnored private var starting: (id: UUID, sourceApp: SourceApp, language: Language, folder: URL, drafting: Drafting?)?
     @ObservationIgnored private var startError: (any Error)?
-    @ObservationIgnored private var recorded: Transcript?
+    /// What the next `.finalize` Finalizes: a stopped recording, or an interrupted session being recovered.
+    @ObservationIgnored private var recorded: (transcript: Transcript, folder: URL)?
     @ObservationIgnored private var ticking: Task<Void, Never>?
     @ObservationIgnored private let activity: InteractiveActivity?
 
@@ -69,6 +73,17 @@ public final class LiveSessionRunner {
         }
     }
 
+    /// Finalizes an interrupted Live Session from the tracks in `folder`, with `draft` as its Draft Transcript.
+    /// Does nothing unless idle. A recovery cut short leaves the tracks and draft as they were, so it can be run again.
+    public func recover(_ draft: Transcript, folder: URL) {
+        guard session.state == .idle else { return }
+        session = LiveSession()
+        recorded = (draft, folder)
+        recovering = draft
+        Self.log.info("Recovering an interrupted Live Session")
+        send(.recover)
+    }
+
     public func pause() { send(.pause) }
     public func resume() { send(.resume) }
     public func stop() { send(.stop) }
@@ -81,7 +96,10 @@ public final class LiveSessionRunner {
                 if let next = perform(effect) { events.append(next) }
             }
         }
-        if session.state == .idle { recording = nil }
+        if session.state == .idle {
+            recording = nil
+            recovering = nil
+        }
         // Only while capturing: a paused session leaves the speech model to the Queue.
         if case .recording = session.state { activity?.claim(.liveSession) } else { activity?.release(.liveSession) }
         tickWhileRecording()
@@ -154,7 +172,7 @@ public final class LiveSessionRunner {
         guard let recording else { return }
         Task {
             do {
-                recorded = try await recording.stop()
+                recorded = (try await recording.stop(), recording.folder)
                 send(.tracksFinished)
             } catch {
                 Self.log.error("Live Session failed to stop: \(error, privacy: .public)")
@@ -165,11 +183,11 @@ public final class LiveSessionRunner {
     }
 
     private func finalize() {
-        guard let recorded, let recording else { return }
+        guard let recorded else { return }
         self.recorded = nil
         Task {
             do {
-                try await host?.finalize(recorded, folder: recording.folder) { fraction in
+                try await host?.finalize(recorded.transcript, folder: recorded.folder) { fraction in
                     Task { @MainActor in self.send(.finalizeProgress(fraction)) }
                 }
                 send(.finalizeFinished)

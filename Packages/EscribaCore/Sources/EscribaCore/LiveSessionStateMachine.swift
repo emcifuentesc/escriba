@@ -17,6 +17,9 @@ public struct TrackLevels: Equatable, Sendable {
 /// What the Live Session state machine reacts to: the user, the capture, a periodic tick, and Finalize.
 public enum LiveSessionEvent: Equatable, Sendable {
     case start
+    /// Finalize a Live Session that was interrupted (a crash, force quit or power loss) from the tracks and Draft
+    /// Transcript it left on disk. Nothing is captured.
+    case recover
     /// Capture couldn't begin, so nothing was recorded.
     case startFailed
     case pause
@@ -69,7 +72,8 @@ public enum LiveSessionEffect: Equatable, Sendable {
     case finalize
 }
 
-/// The lifecycle of a **Live Session**: recording, paused, stopping, and Finalize. Stopped by the user, or after
+/// The lifecycle of a **Live Session**: recording, paused, stopping, and Finalize, or straight to Finalize when
+/// recovering an interrupted one. Stopped by the user, or after
 /// `silenceTimeout` of silence on both tracks followed by a `silenceGrace` warning that sound or the user can cancel.
 /// Pure: the caller supplies the time and carries out the effects.
 public struct LiveSession: Sendable {
@@ -110,6 +114,9 @@ public struct LiveSession: Sendable {
         case (.recording, .startFailed):
             state = .idle
             return []
+        case (.idle, .recover):
+            state = .finalizing(progress: 0)
+            return [.finalize]
 
         case (.recording(let since, let recordedBefore, let silence), .pause):
             state = .paused(recorded: recordedBefore + (now - since))

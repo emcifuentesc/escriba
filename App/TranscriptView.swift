@@ -11,6 +11,7 @@ struct TranscriptView: View {
     @State private var player: TranscriptPlayer?
     @State private var showsSpeakers = false
     @State private var editing: EditedUtterance?
+    @State private var discarding = false
     /// Whether the newest Utterance is in view, so a live Draft follows new Utterances only while the user hasn't
     /// scrolled back to read.
     @State private var isAtBottom = true
@@ -38,7 +39,9 @@ struct TranscriptView: View {
                     header
                     Divider()
                     if transcript.utterances.isEmpty {
-                        Text(live == nil ? "No speech was found in this recording." : "Listening. Utterances appear here as people pause.")
+                        Text(live != nil ? "Listening. Utterances appear here as people pause."
+                            : transcript.stage == .draft ? "No Utterances were drafted. Finalizing transcribes the whole recording."
+                            : "No speech was found in this recording.")
                             .foregroundStyle(.secondary)
                     }
                     ForEach(transcript.utterances.indices, id: \.self, content: row)
@@ -146,6 +149,26 @@ struct TranscriptView: View {
         }
     }
 
+    /// An interrupted Live Session: Finalize what it recorded, or delete it.
+    private var recoveryButtons: some View {
+        HStack {
+            Button("Recover") { liveSession.recover(transcript) }
+                .disabled(liveSession.state != .idle)
+                .help(liveSession.state == .idle
+                    ? "Finalize what was recorded into a Transcript"
+                    : "Recover once the running Live Session has finished")
+            Button("Discard…", role: .destructive) { discarding = true }
+                .help("Delete the recorded audio and this Draft Transcript")
+        }
+        .controlSize(.small)
+        .confirmationDialog("Discard “\(transcript.title)”?", isPresented: $discarding) {
+            Button("Discard", role: .destructive) { library.delete(transcript.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its recorded audio and Draft Transcript are deleted. This can't be undone.")
+        }
+    }
+
     private var showsLostCorrections: Binding<Bool> {
         Binding(
             get: { library.pendingRefinalization?.prior.id == transcript.id },
@@ -224,6 +247,9 @@ struct TranscriptView: View {
             .foregroundStyle(.secondary)
             if transcript.stage == .draft {
                 DraftBadge(live: live)
+                if live == nil, !transcript.libraryTracks.isEmpty {
+                    recoveryButtons
+                }
             }
             switch audio {
             case .available(let url):
@@ -296,7 +322,7 @@ private struct DraftBadge: View {
         switch live {
         case .recording, .paused: "Utterances appear as people pause. Speakers are temporary until you stop and the session is Finalized."
         case .stopping, .finalizing: "Finding the Speakers and words again over the whole recording."
-        case .idle, nil: "This Live Session wasn't Finalized. Finalize it to settle the Speakers."
+        case .idle, nil: "This Live Session was interrupted before it was Finalized. Recover Finalizes what was recorded."
         }
     }
 }

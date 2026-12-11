@@ -3,9 +3,10 @@ import Synchronization
 
 /// Writes one Live Session track to a CAF file while it is recorded: 16 kHz mono, 16-bit little-endian PCM.
 /// The data chunk's size stays "unknown" (-1) until `close`, which CAF readers take as "to the end of the file", so a
-/// file cut short by a crash is still valid and loses only the samples not yet flushed.
+/// file cut short by a crash or power loss is still valid and loses only the samples not yet flushed.
 public final class TrackFileWriter {
-    /// One second of audio. Samples are written in whole multiples of this, so a crash loses at most this much.
+    /// One second of audio. Samples are written in whole multiples of this and each write is synced to the disk, so a
+    /// crash or power loss loses about this much.
     public static let defaultFlushLength = Int(AudioTrack.sampleRate)
 
     private let handle: FileHandle
@@ -49,6 +50,7 @@ public final class TrackFileWriter {
         guard !samples.isEmpty else { return }
         let data = CAF.pcm(samples)
         try handle.write(contentsOf: data)
+        try handle.synchronize()
         writtenBytes += Int64(data.count)
     }
 }

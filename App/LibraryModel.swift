@@ -110,6 +110,22 @@ final class LibraryModel {
         library?.folder(for: id)
     }
 
+    /// Keeps each interrupted Live Session in the Library as a Draft Transcript listing only the tracks on disk, and
+    /// returns them, newest first. One the Library had no Transcript for appears in it from now on.
+    func keepInterruptedLiveSessions(excluding running: Transcript.ID?) -> [Transcript] {
+        guard let library else { return [] }
+        do {
+            let interrupted = try library.interruptedLiveSessions(excluding: running)
+            for draft in interrupted { try library.save(draft) }
+            transcripts = try library.transcripts()
+            return interrupted
+        } catch {
+            Self.log.error("Looking for interrupted Live Sessions failed: \(error, privacy: .public)")
+            failure = "Escriba couldn't look for interrupted Live Sessions: \(error.localizedDescription)"
+            return []
+        }
+    }
+
     /// Keeps a Live Session's Transcript, replacing an earlier version with the same id, and selects it.
     func keep(_ transcript: Transcript) throws {
         guard let library else { return }

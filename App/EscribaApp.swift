@@ -135,6 +135,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         modelState.provision()
         language.start()
         dictation.refresh()
+        // `-RecoverInterruptedLiveSession YES` at launch recovers the newest, so a trial run can drive it without clicking.
+        if let newest = liveSession.offerRecovery(), UserDefaults.standard.bool(forKey: "RecoverInterruptedLiveSession") {
+            liveSession.recover(newest)
+        }
         // `-SendToObsidian <Transcript id>` at launch sends it, so a trial run can drive the flow without clicking.
         if let id = UserDefaults.standard.string(forKey: "SendToObsidian").flatMap(UUID.init(uuidString:)),
            let transcript = library.transcripts.first(where: { $0.id == id }) {

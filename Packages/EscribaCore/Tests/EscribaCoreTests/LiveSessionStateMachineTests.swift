@@ -193,13 +193,13 @@ struct LiveSessionStateMachineTests {
         LiveSessionEvent.pause, .resume, .resumeFailed, .stop, .startFailed, .keepRecording, .tick(.silent),
         .tracksFinished, .finalizeProgress(0.5), .finalizeFinished, .failed,
     ])
-    func idleIgnoresEverythingButStart(_ event: LiveSessionEvent) {
+    func idleIgnoresEverythingButStartAndRecover(_ event: LiveSessionEvent) {
         var timeline = SessionTimeline()
         #expect(timeline.send(event, after: .seconds(1)) == [])
         #expect(timeline.state == .idle)
     }
 
-    @Test(arguments: [LiveSessionEvent.start, .resume, .tracksFinished, .finalizeFinished, .failed])
+    @Test(arguments: [LiveSessionEvent.start, .recover, .resume, .tracksFinished, .finalizeFinished, .failed])
     func recordingIgnoresEventsMeantForOtherStates(_ event: LiveSessionEvent) {
         var timeline = SessionTimeline.recording()
         let before = timeline.state
@@ -207,7 +207,7 @@ struct LiveSessionStateMachineTests {
         #expect(timeline.state == before)
     }
 
-    @Test(arguments: [LiveSessionEvent.start, .pause, .resumeFailed, .startFailed, .keepRecording, .tracksFinished, .failed])
+    @Test(arguments: [LiveSessionEvent.start, .recover, .pause, .resumeFailed, .startFailed, .keepRecording, .tracksFinished, .failed])
     func pausedIgnoresEventsMeantForOtherStates(_ event: LiveSessionEvent) {
         var timeline = SessionTimeline.recording()
         timeline.send(.pause, after: .seconds(3))
@@ -215,7 +215,7 @@ struct LiveSessionStateMachineTests {
         #expect(timeline.state == .paused(recorded: .seconds(3)))
     }
 
-    @Test(arguments: [LiveSessionEvent.start, .pause, .resume, .stop, .keepRecording, .finalizeFinished])
+    @Test(arguments: [LiveSessionEvent.start, .recover, .pause, .resume, .stop, .keepRecording, .finalizeFinished])
     func stoppingIgnoresTheUser(_ event: LiveSessionEvent) {
         var timeline = SessionTimeline.recording()
         timeline.send(.stop)
@@ -223,12 +223,45 @@ struct LiveSessionStateMachineTests {
         #expect(timeline.state == .stopping)
     }
 
-    @Test(arguments: [LiveSessionEvent.start, .pause, .resume, .stop, .keepRecording, .tracksFinished])
+    @Test(arguments: [LiveSessionEvent.start, .recover, .pause, .resume, .stop, .keepRecording, .tracksFinished])
     func finalizingIgnoresTheUser(_ event: LiveSessionEvent) {
         var timeline = SessionTimeline.recording()
         timeline.send(.stop)
         timeline.send(.tracksFinished)
         #expect(timeline.send(event) == [])
         #expect(timeline.state == .finalizing(progress: 0))
+    }
+
+    @Test func recoverFinalizesWithoutCapturing() {
+        var timeline = SessionTimeline()
+        #expect(timeline.send(.recover) == [.finalize])
+        #expect(timeline.state == .finalizing(progress: 0))
+        #expect(timeline.session.recorded(at: timeline.now) == .zero)
+    }
+
+    @Test(arguments: [LiveSessionEvent.finalizeFinished, .failed])
+    func aRecoveryEndsIdleWhetherFinalizeSucceedsOrFails(_ end: LiveSessionEvent) {
+        var timeline = SessionTimeline()
+        timeline.send(.recover)
+        timeline.send(.finalizeProgress(0.4))
+        #expect(timeline.state == .finalizing(progress: 0.4))
+        #expect(timeline.send(end) == [])
+        #expect(timeline.state == .idle)
+    }
+
+    /// A second Recover, from a double click or a relaunch racing the first, never starts a second Finalize.
+    @Test func recoveringWhileFinalizingDoesNothing() {
+        var timeline = SessionTimeline()
+        timeline.send(.recover)
+        timeline.send(.finalizeProgress(0.4))
+        #expect(timeline.send(.recover) == [])
+        #expect(timeline.state == .finalizing(progress: 0.4))
+    }
+
+    @Test func aNewSessionCanStartOnceARecoveryIsDone() {
+        var timeline = SessionTimeline()
+        timeline.send(.recover)
+        timeline.send(.finalizeFinished)
+        #expect(timeline.send(.start) == [.beginCapture])
     }
 }
