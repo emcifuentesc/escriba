@@ -39,6 +39,18 @@ public final class Library {
         try context.save()
     }
 
+    /// Follows the Original File's bookmark, and stores a fresh one when the file has moved or been renamed.
+    /// Live Session tracks kept in the Library will resolve here too, once they exist.
+    public func audioSource(for id: Transcript.ID) throws -> AudioSource {
+        guard let record = try record(id), let bookmark = record.originalFileBookmark,
+              let original = OriginalFile.resolve(bookmark) else { return .missing }
+        if let refreshed = original.refreshedBookmark {
+            record.originalFileBookmark = refreshed
+            try context.save()
+        }
+        return .available(original.url)
+    }
+
     private func record(_ id: UUID) throws -> TranscriptRecord? {
         var descriptor = FetchDescriptor<TranscriptRecord>(predicate: #Predicate { $0.id == id })
         descriptor.fetchLimit = 1

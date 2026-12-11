@@ -110,6 +110,15 @@ final class LibraryModel {
         }
     }
 
+    func audioSource(for id: Transcript.ID) -> AudioSource {
+        do {
+            return try library?.audioSource(for: id) ?? .missing
+        } catch {
+            Self.log.error("Can't find the audio of a Transcript: \(error, privacy: .public)")
+            return .missing
+        }
+    }
+
     func export(_ transcript: Transcript, as format: ExportFormat) {
         let panel = NSSavePanel()
         panel.title = "Export \(format.displayName)"
