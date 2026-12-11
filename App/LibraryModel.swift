@@ -118,6 +118,25 @@ final class LibraryModel {
         selection = transcript.id
     }
 
+    /// Keeps a Live Session's Draft Transcript as it grows. It is selected when it first appears; later Utterances
+    /// update it in place, so they don't pull the selection back while the user reads another Transcript.
+    func keepDraft(_ draft: Transcript) throws {
+        guard let library else { return }
+        try library.save(draft)
+        if let index = transcripts.firstIndex(where: { $0.id == draft.id }) {
+            transcripts[index] = draft
+        } else {
+            transcripts = try library.transcripts()
+            selection = draft.id
+        }
+    }
+
+    /// Selects the Transcript and brings the Library window forward.
+    func show(_ id: Transcript.ID) {
+        selection = id
+        windowRequests += 1
+    }
+
     /// Queues a Finalize pass over the Transcript's audio, in `language`. When it finishes, the corrections the
     /// Transcript has by then are carried over; if some can't be, nothing changes until the user accepts losing them.
     func refinalize(_ transcript: Transcript, language: Language, undoManager: UndoManager?) {
