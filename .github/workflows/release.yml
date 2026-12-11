@@ -204,9 +204,8 @@ jobs:
             gh release create "$tag" --verify-tag --title "Escriba ${{ steps.version.outputs.version }}" \
               --generate-notes $prerelease
           fi
-          cd "$RUNNER_TEMP"
-          gh release upload "$tag" --clobber \
-            "${{ steps.version.outputs.dmg }}" "${{ steps.version.outputs.dmg }}.sha256" appcast.xml
+          dmg="$RUNNER_TEMP/${{ steps.version.outputs.dmg }}"
+          gh release upload "$tag" --clobber "$dmg" "$dmg.sha256" "$RUNNER_TEMP/appcast.xml"
 
       - name: Update Homebrew cask
         if: steps.version.outputs.mode == 'release'
