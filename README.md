@@ -6,6 +6,18 @@ It requires macOS 26 and Apple Silicon. M3 and later are officially supported. O
 
 Escriba is in early development. The current build is the app skeleton: a menu bar item, an empty Library window, the chip check, a first-launch setup that asks for Microphone, System Audio Recording, and Accessibility access, and the model download.
 
+## Install
+
+With [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask emcifuentesc/escriba/escriba
+```
+
+Or download the .dmg from the [latest release](https://github.com/emcifuentesc/escriba/releases/latest), open it, and drag Escriba to Applications. The app is signed and notarized.
+
+Escriba updates itself: it checks for a new version once a day, and you can check from "Check for Updates…" in the menu. RELEASING.md describes how releases are made.
+
 ## Model
 
 On first launch Escriba downloads the model bundle (about 485 MB) from a pinned Hugging Face revision into `~/Library/Application Support/Escriba/models/` and checks every file's SHA-256. An interrupted download resumes on the next launch. The pinned revision and checksums live in `App/Resources/model-manifest.json`.
@@ -30,7 +42,7 @@ To build from the command line:
 xcodebuild -scheme Escriba -destination 'platform=macOS' build
 ```
 
-The app is signed ad hoc ("Sign to Run Locally"), so no Apple developer account is needed.
+The app is signed ad hoc ("Sign to Run Locally"), so no Apple developer account is needed. Released builds are signed with Developer ID by the release workflow (RELEASING.md).
 
 All logic lives in the `EscribaCore` Swift package. Run its tests with:
 

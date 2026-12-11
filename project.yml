@@ -8,6 +8,9 @@ options:
 packages:
   EscribaCore:
     path: Packages/EscribaCore
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
 
 targets:
   Escriba:
@@ -17,6 +20,7 @@ targets:
       - App
     dependencies:
       - package: EscribaCore
+      - package: Sparkle
     entitlements:
       path: App/Escriba.entitlements
       properties:
@@ -25,6 +29,10 @@ targets:
       path: App/Info.plist
       properties:
         NSAudioCaptureUsageDescription: Escriba records the audio of the app you choose for a Live Session, so the other people in the meeting are transcribed too. Audio is transcribed on this Mac and never leaves it.
+        # Sparkle updates (RELEASING.md). The appcast is an asset of the latest non-pre-release GitHub Release.
+        SUFeedURL: https://github.com/emcifuentesc/escriba/releases/latest/download/appcast.xml
+        SUPublicEDKey: CUnMbeBgp+/U+HDbwx8dGQ5/QjyEfk1i02F6kFC0Uzo=
+        SUEnableAutomaticChecks: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.emcifuentesc.Escriba

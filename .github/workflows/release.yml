@@ -1,0 +1,244 @@
+name: Release
+
+# A v* tag publishes a GitHub Release; a tag with a pre-release suffix (v0.1.0-rc.1) publishes a pre-release and
+# leaves the cask and the appcast alone. Any other run is a dry run: it builds, signs, notarizes and staples, then
+# keeps the .dmg as a workflow artifact. RELEASING.md describes the secrets and the steps.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/release/**
+      - project.yml
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  SIGNING_IDENTITY: "Developer ID Application: Snakebird Holdings, S.A. (B44627PHM2)"
+  SPARKLE_VERSION: 2.10.1
+  SPARKLE_SHA256: 1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
+
+jobs:
+  release:
+    # Pull requests from forks get no secrets, so they can't sign.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Xcode 26 compiles cohere-metal's .metal kernels instead of copying the sources its engine loads, so a release
+    # needs Xcode 27 (README, Build). macos-latest only has Xcode 26.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+
+      - name: Decide version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag=${GITHUB_REF#refs/tags/}
+            if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+              echo "::error::$tag is not vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-SUFFIX"
+              exit 1
+            fi
+            version=${tag#v}
+            mode=release
+            [[ "$version" == *-* ]] && mode=prerelease
+          else
+            tag=
+            version=0.0.0-dryrun.${GITHUB_RUN_NUMBER}
+            mode=dryrun
+          fi
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "build=$GITHUB_RUN_NUMBER"
+            echo "mode=$mode"
+            echo "dmg=Escriba-$version.dmg"
+          } >>"$GITHUB_OUTPUT"
+          echo "Escriba $version (build $GITHUB_RUN_NUMBER), $mode"
+
+      - name: Install tools
+        run: |
+          brew install xcodegen
+          curl -fsSL -o "$RUNNER_TEMP/sparkle.tar.xz" \
+            "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz"
+          echo "$SPARKLE_SHA256  $RUNNER_TEMP/sparkle.tar.xz" | shasum -a 256 -c
+          mkdir "$RUNNER_TEMP/sparkle"
+          tar -xf "$RUNNER_TEMP/sparkle.tar.xz" -C "$RUNNER_TEMP/sparkle"
+
+      - name: Import signing certificate
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          keychain=$RUNNER_TEMP/release.keychain-db
+          password=$(openssl rand -base64 24)
+          echo "::add-mask::$password"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          base64 -d <<<"$DEVELOPER_ID_P12" >"$RUNNER_TEMP/developer-id.p12"
+          security import "$RUNNER_TEMP/developer-id.p12" -k "$keychain" -P "$DEVELOPER_ID_P12_PASSWORD" \
+            -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/developer-id.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$keychain" | grep -F "$SIGNING_IDENTITY"
+
+      - name: Write notary key
+        env:
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+        run: |
+          printf '%s\n' "$NOTARY_KEY_P8" >"$RUNNER_TEMP/notary-key.p8"
+          chmod 600 "$RUNNER_TEMP/notary-key.p8"
+
+      - name: Build and sign app
+        id: app
+        run: |
+          app=$(scripts/release/build-app.sh "${{ steps.version.outputs.version }}" "${{ steps.version.outputs.build }}" \
+            "$SIGNING_IDENTITY" "$RUNNER_TEMP/build")
+          echo "path=$app" >>"$GITHUB_OUTPUT"
+
+      - name: Notarize and staple app
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          app="${{ steps.app.outputs.path }}"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Escriba.zip"
+          scripts/release/notarize.sh "$RUNNER_TEMP/Escriba.zip"
+          xcrun stapler staple "$app"
+
+      - name: Make, sign, notarize and staple .dmg
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          dmg="$RUNNER_TEMP/${{ steps.version.outputs.dmg }}"
+          stage=$RUNNER_TEMP/dmg
+          mkdir "$stage"
+          ditto "${{ steps.app.outputs.path }}" "$stage/Escriba.app"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname Escriba -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"
+          codesign --force --timestamp --sign "$SIGNING_IDENTITY" "$dmg"
+          scripts/release/notarize.sh "$dmg"
+          xcrun stapler staple "$dmg"
+          (cd "$RUNNER_TEMP" && shasum -a 256 "${{ steps.version.outputs.dmg }}" >"${{ steps.version.outputs.dmg }}.sha256")
+          cat "$dmg.sha256"
+
+      - name: Verify
+        run: |
+          app="${{ steps.app.outputs.path }}"
+          dmg="$RUNNER_TEMP/${{ steps.version.outputs.dmg }}"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          spctl -a -vv -t exec "$app"
+          xcrun stapler validate "$app"
+          codesign --verify --verbose=2 "$dmg"
+          spctl -a -vv -t open --context context:primary-signature "$dmg"
+          xcrun stapler validate "$dmg"
+          mount=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
+          codesign --verify --deep --strict "$mount/Escriba.app"
+          spctl -a -vv -t exec "$mount/Escriba.app"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' \
+            -c 'Print :SUFeedURL' -c 'Print :SUPublicEDKey' "$mount/Escriba.app/Contents/Info.plist"
+          swift scripts/release/check-kernels.swift "$mount/Escriba.app"
+          hdiutil detach "$mount"
+
+      - name: Sign update for Sparkle
+        if: steps.version.outputs.mode != 'dryrun'
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: |
+          dmg_name="${{ steps.version.outputs.dmg }}"
+          version="${{ steps.version.outputs.version }}"
+          sign_update=$RUNNER_TEMP/sparkle/bin/sign_update
+          signature=$(printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | "$sign_update" --ed-key-file - "$RUNNER_TEMP/$dmg_name")
+          scripts/release/verify-ed-signature.sh "$RUNNER_TEMP/$dmg_name" \
+            "$(sed -n 's/.*sparkle:edSignature="\([^"]*\)".*/\1/p' <<<"$signature")"
+          scripts/release/appcast.sh "$version" "${{ steps.version.outputs.build }}" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$dmg_name" "$signature" \
+            >"$RUNNER_TEMP/appcast.xml"
+          printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | "$sign_update" --ed-key-file - "$RUNNER_TEMP/appcast.xml"
+          cat "$RUNNER_TEMP/appcast.xml"
+
+      - name: Render and check cask
+        run: |
+          scripts/release/cask.sh "${{ steps.version.outputs.version }}" \
+            "$(cut -d' ' -f1 "$RUNNER_TEMP/${{ steps.version.outputs.dmg }}.sha256")" >"$RUNNER_TEMP/escriba.rb"
+          cat "$RUNNER_TEMP/escriba.rb"
+          brew tap-new --no-git escriba-release/check
+          mkdir -p "$(brew --repository escriba-release/check)/Casks"
+          cp "$RUNNER_TEMP/escriba.rb" "$(brew --repository escriba-release/check)/Casks/escriba.rb"
+          brew style --cask escriba-release/check/escriba
+          brew trust --cask escriba-release/check/escriba
+          brew audit --cask --strict escriba-release/check/escriba
+          brew untap escriba-release/check
+
+      - name: Keep artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Escriba-${{ steps.version.outputs.version }}
+          path: |
+            ${{ runner.temp }}/${{ steps.version.outputs.dmg }}
+            ${{ runner.temp }}/${{ steps.version.outputs.dmg }}.sha256
+            ${{ runner.temp }}/escriba.rb
+            ${{ runner.temp }}/appcast.xml
+          if-no-files-found: error
+          retention-days: 14
+
+      # The appcast is attached to pre-releases too, so their Sparkle signature can be checked, but Sparkle reads it from
+      # releases/latest, which never points at a pre-release.
+      - name: Publish GitHub Release
+        if: steps.version.outputs.mode != 'dryrun'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          prerelease=
+          [[ "${{ steps.version.outputs.mode }}" == prerelease ]] && prerelease=--prerelease
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --verify-tag --title "Escriba ${{ steps.version.outputs.version }}" \
+              --generate-notes $prerelease
+          fi
+          dmg="$RUNNER_TEMP/${{ steps.version.outputs.dmg }}"
+          gh release upload "$tag" --clobber "$dmg" "$dmg.sha256" "$RUNNER_TEMP/appcast.xml"
+
+      - name: Update Homebrew cask
+        if: steps.version.outputs.mode == 'release'
+        env:
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          printf '%s\n' "$HOMEBREW_TAP_DEPLOY_KEY" >"$RUNNER_TEMP/tap-key"
+          chmod 600 "$RUNNER_TEMP/tap-key"
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' \
+            >"$RUNNER_TEMP/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/tap-key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
+          git clone --depth 1 git@github.com:emcifuentesc/homebrew-escriba.git "$RUNNER_TEMP/tap"
+          cd "$RUNNER_TEMP/tap"
+          mkdir -p Casks
+          cp "$RUNNER_TEMP/escriba.rb" Casks/escriba.rb
+          git add Casks/escriba.rb
+          if git diff --cached --quiet; then
+            echo "Cask already at ${{ steps.version.outputs.version }}"
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "escriba ${{ steps.version.outputs.version }}"
+          git push origin HEAD
+
+      - name: Clean up secrets
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/notary-key.p8" "$RUNNER_TEMP/tap-key" "$RUNNER_TEMP/developer-id.p12"
