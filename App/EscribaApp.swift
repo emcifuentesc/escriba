@@ -144,6 +144,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
            let transcript = library.transcripts.first(where: { $0.id == id }) {
             library.sendToObsidian(transcript)
         }
+        // `-SelectTranscript <Transcript id>` at launch opens the Library on it, so a trial run can show it without clicking.
+        if let id = UserDefaults.standard.string(forKey: "SelectTranscript").flatMap(UUID.init(uuidString:)) {
+            library.show(id)
+        }
     }
 
     private func checkChip() {

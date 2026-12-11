@@ -48,6 +48,9 @@ final class TranscriptPlayer {
 
     func pause() { player.pause() }
 
+    /// For trial runs that play without sound.
+    func mute() { player.isMuted = true }
+
     /// Corrections change which words have times, so the highlight follows the corrected Utterances.
     func follow(_ utterances: [Utterance]) {
         timeline = WordTimeline(utterances)
