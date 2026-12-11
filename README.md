@@ -39,40 +39,41 @@ cd Packages/EscribaCore
 swift test
 ```
 
-The engine tests are skipped unless you give them a model bundle and a clip. The Dictation latency test needs a clip of at least 5 s and checks that text is inserted within 150 ms of releasing the hotkey:
+### Golden-audio tests
+
+The golden-audio suite runs the real engines, cohere-metal and FluidAudio, over recordings whose words and Speakers are known. It needs a model bundle and a Metal 4 GPU. Without either it is skipped and says why, which is what happens in CI. Give it a bundle with `ESCRIBA_MODEL_FOLDER`, or let it find the one the app downloaded:
 
 ```sh
-ESCRIBA_MODEL_FOLDER=/path/to/bundle ESCRIBA_TEST_CLIP=/path/to/clip.wav swift test --filter "CohereMetalTranscriberTests|DictationLatencyTests"
+cd Packages/EscribaCore
+ESCRIBA_MODEL_FOLDER=/path/to/bundle swift test --filter Golden
 ```
 
-The Dictation language test checks that a Spanish clip dictated with the Active Language set to Spanish and to Auto comes out in Spanish:
+It takes a few minutes. The first run downloads the diarization models into the app's folder. It checks that:
+
+- every fixture is transcribed as a File Transcription within its word error rate, with one Speaker per voice and every Utterance on the right Speaker. The English conversation is longer than 30 s, so a word lost or repeated where two chunks meet counts against it.
+- the dictation fixture is inserted within 150 ms of releasing the hotkey, five times, after an idle long enough for the GPU to clock down. It is also inserted within 150 ms while a long File Transcription is running, because the Queue yields to Dictation. The same run without yielding prints how long Dictation waits behind the chunk in flight.
+- Spanish dictated with the Active Language set to Spanish and to Auto comes out as the Spanish spoken.
+- an hour of audio is Finalized with diarization within 90 s, measured on the English conversation repeated to about five minutes. The target is for an M3 Pro.
+- subtitle cues line up with the real word timestamps. The exports are written to a temporary folder for external tools to parse.
+- cancelling a queued File Transcription part way through leaves no Transcript, and the files after it land in order.
+- in the Echo case, the microphone hears Me and the Source App coming back out of the speakers. The Source App's words go to its Speakers and Me holds only Me's words.
+
+The word error rate ignores case and punctuation and counts accents: "sí" for "si" is an error.
+
+The fixtures in `Packages/EscribaCore/Tests/GoldenAudio` are synthetic: macOS system voices reading scripts, no real people. A two-person English conversation, a two-person Spanish one, a short Dictation, and the Echo case. `generate.swift` there holds the scripts and makes every file:
 
 ```sh
-ESCRIBA_MODEL_FOLDER=/path/to/bundle ESCRIBA_SPANISH_CLIP=/path/to/spanish.wav swift test --filter DictationLanguageTests
+swift Packages/EscribaCore/Tests/GoldenAudio/generate.swift
 ```
 
-The diarization test needs a clip for each of two or more different voices, in one language. It downloads the diarization models on its first run, cuts each clip in two, takes turns with the halves, and checks that every Utterance goes to the right Speaker, one per voice. It also prints how long diarization and Finalize take, scaled to an hour of audio:
+To add a fixture, add its script to `generate.swift` and run it. It writes the audio, the text spoken in it (`<name>.txt`), and what to expect of it (`<name>.json`): the language, the highest word error rate allowed, how many Speakers, and when each voice starts a turn. The suite picks up every audio file in the folder that has a `.txt` beside it.
+
+Real recordings go in `Packages/EscribaCore/Tests/GoldenAudio/private/`, only with the consent of everyone in them. The folder is gitignored, and the suite runs whatever is in it the same way, each with its `.txt` and an optional `.json`. Its README describes the format.
+
+Tests that record from the real microphone or System Audio play sound and need Microphone and System Audio Recording access for the terminal, so they also need `ESCRIBA_CAPTURE_TESTS=1`. The Live Session tests play fixtures with `afplay` and tap them as the Source App. One has `say` speak in another process meanwhile and checks that the Source App track holds the fixture's words and none of `say`'s, then Finalizes both tracks with the microphone as Me. One pauses part way and checks that what played while paused is in neither the tracks nor the Transcript. One plays silence and checks the silence warning and auto-stop:
 
 ```sh
-ESCRIBA_MODEL_FOLDER=/path/to/bundle ESCRIBA_SPEAKER_CLIPS=/path/to/a.wav:/path/to/b.wav swift test --filter FluidAudioDiarizerEngineTests
-```
-
-The Queue test queues files into a fresh Library, cancels the first while it is being Finalized, and checks that it leaves no Transcript and the others land in order. Make the first file longer than 30 s so it spans several chunks:
-
-```sh
-ESCRIBA_MODEL_FOLDER=/path/to/bundle ESCRIBA_QUEUE_FILES=/path/to/long.wav:/path/to/b.wav:/path/to/c.m4a swift test --filter QueueEngineTests
-```
-
-The microphone test records 2 s from the default input and needs microphone access for the terminal:
-
-```sh
-ESCRIBA_MIC_TEST=1 swift test --filter MicrophoneCaptureTests
-```
-
-The Live Session test plays an English clip with `afplay`, taps it as the Source App, and has `say` speak in another process meanwhile. It checks that the Source App track transcribes like the clip and holds none of `say`'s words, then Finalizes both tracks with the microphone as Me. It plays sound aloud and needs System Audio Recording and Microphone access for the terminal:
-
-```sh
-ESCRIBA_MODEL_FOLDER=/path/to/bundle ESCRIBA_LIVE_SESSION_CLIP=/path/to/clip.wav swift test --filter LiveSessionCaptureTests
+ESCRIBA_CAPTURE_TESTS=1 ESCRIBA_MODEL_FOLDER=/path/to/bundle swift test --filter "Golden|MicrophoneCapture"
 ```
 
 ## Live Session

@@ -1,0 +1,11 @@
+{
+  "language" : "en",
+  "maxWER" : 0.1,
+  "speakers" : 1,
+  "turns" : [
+    {
+      "speaker" : 0,
+      "start" : 0.3
+    }
+  ]
+}

@@ -14,3 +14,7 @@ xcuserdata/
 
 # Agent worktrees
 .claude/worktrees/
+
+# Real recordings for the golden-audio suite, used with consent. Never committed.
+Packages/EscribaCore/Tests/GoldenAudio/private/*
+!Packages/EscribaCore/Tests/GoldenAudio/private/README.md
