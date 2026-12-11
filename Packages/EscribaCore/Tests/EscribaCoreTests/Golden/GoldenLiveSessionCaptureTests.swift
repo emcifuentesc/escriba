@@ -61,7 +61,8 @@ extension Golden {
             #expect(transcript.language == .english)
         }
 
-        /// Plays the English conversation, which is long enough to pause in the middle of.
+        /// Plays the English conversation, which is long enough to pause in the middle of, and stops it 4 s after resuming
+        /// to keep the sound short.
         @Test func whatPlaysWhilePausedIsNeitherInTheTracksNorInTheTranscript() async throws {
             let clip = try GoldenAudio.fixture("conversation-en").audio
             let folder = URL.temporaryDirectory.appending(path: "escriba-live-session-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -80,9 +81,9 @@ extension Golden {
             try await Task.sleep(for: .seconds(8))
             runner.resume()
             let resumed = ContinuousClock.now
-            while player.isRunning {
-                try await Task.sleep(for: .milliseconds(200))
-            }
+            try await Task.sleep(for: .seconds(4))
+            player.terminate()
+            player.waitUntilExit()
             try await Task.sleep(for: .seconds(1))
             let recorded = runner.session.recorded(at: .now)
             runner.stop()
