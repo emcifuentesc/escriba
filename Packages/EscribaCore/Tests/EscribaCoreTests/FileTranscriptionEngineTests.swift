@@ -18,7 +18,7 @@ struct FileTranscriptionEngineTests {
         let longFile = URL.temporaryDirectory.appending(path: "escriba-long-\(UUID().uuidString).m4a")
         try writeAAC(clipTracks.flatMap(\.samples), to: longFile)
 
-        let transcript = try await FileTranscription(transcriber: transcriber).run(longFile)
+        let transcript = try await FileTranscription(transcriber: transcriber, diarizer: OneVoiceDiarizer()).run(longFile)
         let chunks = transcriber.takeChunkLengths()
 
         var clipWords: [String] = []

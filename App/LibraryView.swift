@@ -18,8 +18,13 @@ struct LibraryView: View {
             }
             .navigationSplitViewColumnWidth(min: 200, ideal: 240)
             .safeAreaInset(edge: .bottom) {
-                if case .transcribing(let fileName, let progress) = library.activity {
-                    TranscribingStatus(fileName: fileName, progress: progress)
+                switch library.activity {
+                case .idle:
+                    EmptyView()
+                case .preparingSpeakerModels(let fileName, let progress):
+                    ActivityStatus(text: "Getting speaker detection ready for \(fileName)…", progress: progress)
+                case .transcribing(let fileName, let progress):
+                    ActivityStatus(text: "Transcribing \(fileName)…", progress: progress)
                 }
             }
         } detail: {
@@ -77,13 +82,13 @@ private struct TranscriptRow: View {
     }
 }
 
-private struct TranscribingStatus: View {
-    let fileName: String
+private struct ActivityStatus: View {
+    let text: String
     let progress: Double
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Transcribing \(fileName)…")
+            Text(text)
                 .font(.caption)
                 .lineLimit(1)
                 .truncationMode(.middle)

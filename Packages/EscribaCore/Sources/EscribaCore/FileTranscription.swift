@@ -4,8 +4,8 @@ import Foundation
 public struct FileTranscription: Sendable {
     private let finalizer: Finalizer
 
-    public init(transcriber: any Transcriber) {
-        finalizer = Finalizer(transcriber: transcriber)
+    public init(transcriber: any Transcriber, diarizer: any Diarizer) {
+        finalizer = Finalizer(transcriber: transcriber, diarizer: diarizer)
     }
 
     /// `progress` covers the Finalize pass, from 0 to 1; decoding comes first and is quick.
@@ -13,7 +13,7 @@ public struct FileTranscription: Sendable {
     public func run(
         _ url: URL,
         language: Language = .auto,
-        progress: @Sendable (Double) -> Void = { _ in }
+        progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> Transcript {
         let track = try await AudioDecoder.decode(url)
         let prior = Transcript(

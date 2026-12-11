@@ -9,7 +9,16 @@ import UniformTypeIdentifiers
 final class LibraryModel {
     enum Activity: Equatable {
         case idle
+        /// Downloading the diarization models, on the first File Transcription only, or loading them.
+        case preparingSpeakerModels(fileName: String, progress: Double)
         case transcribing(fileName: String, progress: Double)
+
+        var fileName: String? {
+            switch self {
+            case .idle: nil
+            case .preparingSpeakerModels(let fileName, _), .transcribing(let fileName, _): fileName
+            }
+        }
     }
 
     private(set) var transcripts: [Transcript] = []
@@ -26,6 +35,7 @@ final class LibraryModel {
 
     @ObservationIgnored private let model: ModelState
     @ObservationIgnored private let library: Library?
+    @ObservationIgnored private let diarizer = FluidAudioDiarizer()
     private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "library")
 
     init(model: ModelState) {
@@ -55,13 +65,13 @@ final class LibraryModel {
     }
 
     func transcribe(_ url: URL) {
-        if case .transcribing(let fileName, _) = activity {
+        if let fileName = activity.fileName {
             failure = "Escriba is still transcribing \(fileName). Try again when it finishes."
             return
         }
         guard let library else { return }
 
-        activity = .transcribing(fileName: url.lastPathComponent, progress: 0)
+        activity = .preparingSpeakerModels(fileName: url.lastPathComponent, progress: 0)
         windowRequests += 1
         Task {
             defer { activity = .idle }
@@ -70,13 +80,17 @@ final class LibraryModel {
                     failure = "The speech model isn't available. Check its status in the menu bar, then try again."
                     return
                 }
-                let transcript = try await FileTranscription(transcriber: transcriber).run(url) { fraction in
-                    Task { @MainActor [weak self] in self?.reportProgress(fraction, for: url) }
+                try await diarizer.prepare { fraction in
+                    Task { @MainActor [weak self] in self?.reportProgress(fraction, for: url, preparing: true) }
+                }
+                activity = .transcribing(fileName: url.lastPathComponent, progress: 0)
+                let transcript = try await FileTranscription(transcriber: transcriber, diarizer: diarizer).run(url) { fraction in
+                    Task { @MainActor [weak self] in self?.reportProgress(fraction, for: url, preparing: false) }
                 }
                 try library.save(transcript)
                 transcripts = try library.transcripts()
                 selection = transcript.id
-                Self.log.info("Transcribed \(url.lastPathComponent, privacy: .public): \(transcript.utterances.count) utterances")
+                Self.log.info("Transcribed \(url.lastPathComponent, privacy: .public): \(transcript.utterances.count) utterances, \(transcript.speakers.count) speakers")
             } catch is CancellationError {
             } catch {
                 Self.log.error("Transcribing \(url.lastPathComponent, privacy: .public) failed: \(error, privacy: .public)")
@@ -130,8 +144,15 @@ final class LibraryModel {
         }
     }
 
-    private func reportProgress(_ fraction: Double, for url: URL) {
-        guard case .transcribing(let fileName, let progress) = activity, fileName == url.lastPathComponent, fraction > progress else { return }
-        activity = .transcribing(fileName: fileName, progress: fraction)
+    /// Progress arrives in hops to the main actor, so a late one from preparing can land after transcribing starts.
+    private func reportProgress(_ fraction: Double, for url: URL, preparing: Bool) {
+        switch activity {
+        case .preparingSpeakerModels(let fileName, let progress) where preparing && fileName == url.lastPathComponent && fraction > progress:
+            activity = .preparingSpeakerModels(fileName: fileName, progress: fraction)
+        case .transcribing(let fileName, let progress) where !preparing && fileName == url.lastPathComponent && fraction > progress:
+            activity = .transcribing(fileName: fileName, progress: fraction)
+        default:
+            break
+        }
     }
 }

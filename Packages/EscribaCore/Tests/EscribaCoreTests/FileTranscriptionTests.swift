@@ -69,7 +69,7 @@ import Testing
         try writeTone(to: url, seconds: 2, format: kAudioFormatLinearPCM)
         let transcriber = WordSampleTranscriber()
 
-        let transcript = try await FileTranscription(transcriber: transcriber).run(url)
+        let transcript = try await FileTranscription(transcriber: transcriber, diarizer: OneVoiceDiarizer()).run(url)
 
         #expect(transcript.title == "Standup")
         #expect(transcript.language == .auto)
