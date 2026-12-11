@@ -13,12 +13,12 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 xcodegen >&2
 xcodebuild -scheme Escriba -configuration Release -destination 'generic/platform=macOS' \
-    -derivedDataPath "$work/DerivedData" \
+    -derivedDataPath "$work/DerivedData" SYMROOT="$work/Products" \
     MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$build" \
     ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
     CODE_SIGN_IDENTITY=- build >&2
 
-app=$work/DerivedData/Build/Products/Release/Escriba.app
+app=$work/Products/Release/Escriba.app
 
 swift "$root/scripts/release/check-kernels.swift" "$app" >&2
 
