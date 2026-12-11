@@ -4,22 +4,24 @@ import Observation
 import os
 import SwiftUI
 
-/// Wires the **Live Session** into the app: starting one on a Source App, the menu bar indicator while it records, and
-/// Finalize when it stops.
+/// Wires the **Live Session** into the app: starting one on a Source App, pausing it, the menu bar indicator, the
+/// silence warning, and Finalize when it stops.
 @MainActor @Observable
-final class LiveSessionFeature {
-    enum Phase {
-        case idle
-        case recording(LiveSessionRecording)
-        case finalizing(title: String, progress: Double)
+final class LiveSessionFeature: LiveSessionHost {
+    var silenceTimeoutMinutes: Int {
+        didSet { settings.silenceTimeoutMinutes = silenceTimeoutMinutes }
     }
 
-    private(set) var phase: Phase = .idle
+    /// When the session stops unless there is sound or the user keeps it; nil without a silence warning.
+    private(set) var silenceWarningUntil: Date?
 
     let permissions: PermissionCenter
+    @ObservationIgnored private(set) lazy var runner = LiveSessionRunner(host: self)
+    @ObservationIgnored private let settings = LiveSessionSettings()
     @ObservationIgnored private let model: ModelState
     @ObservationIgnored private let library: LibraryModel
     @ObservationIgnored private let diarizer: FluidAudioDiarizer
+    @ObservationIgnored private let warningPill = FloatingPill(heightAboveDock: 60, clickable: true)
     private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "live-session")
 
     init(permissions: PermissionCenter, model: ModelState, library: LibraryModel, diarizer: FluidAudioDiarizer) {
@@ -27,56 +29,57 @@ final class LiveSessionFeature {
         self.model = model
         self.library = library
         self.diarizer = diarizer
+        silenceTimeoutMinutes = settings.silenceTimeoutMinutes
     }
 
+    var state: LiveSessionState { runner.session.state }
     var missingPermissions: [Permission] { permissions.missingPermissions(for: .liveSession) }
 
     func start(_ sourceApp: SourceApp, language: Language) throws {
-        guard case .idle = phase else { throw LiveSessionFeatureError.busy }
+        guard state == .idle else { throw LiveSessionFeatureError.busy }
         permissions.refresh()
         guard missingPermissions.isEmpty else { throw LiveSessionFeatureError.missingPermissions(missingPermissions) }
         let id = UUID()
         guard let folder = library.liveSessionFolder(for: id) else { throw LiveSessionFeatureError.noLibrary }
-        do {
-            phase = .recording(try LiveSessionRecording(id: id, sourceApp: sourceApp, language: language, folder: folder))
-            Self.log.info("Live Session started on \(sourceApp.name, privacy: .public) in \(language.rawValue, privacy: .public)")
-        } catch {
-            try? FileManager.default.removeItem(at: folder)
-            Self.log.error("Live Session failed to start: \(error, privacy: .public)")
-            throw error
-        }
+        try runner.start(
+            id: id,
+            sourceApp: sourceApp,
+            language: language,
+            folder: folder,
+            silenceTimeout: .seconds(silenceTimeoutMinutes * 60)
+        )
     }
 
-    func stop() {
-        guard case .recording(let recording) = phase else { return }
-        phase = .finalizing(title: recording.sourceApp.name, progress: 0)
-        Task {
-            defer { phase = .idle }
-            do {
-                // Kept before Finalize, so the tracks stay in the Library even if Finalize fails.
-                let recorded = try await recording.stop()
-                try library.keep(recorded)
-                guard let transcriber = try await model.readyTranscriber() else {
-                    library.failure = "The Live Session was saved, but the speech model isn't available to Finalize it."
-                    return
-                }
-                try await diarizer.prepare()
-                let transcript = try await LiveSessionFinalizer(transcriber: transcriber, diarizer: diarizer)
-                    .run(recorded, folder: recording.folder) { fraction in
-                        Task { @MainActor [weak self] in self?.report(fraction) }
-                    }
-                try library.keep(transcript)
-                Self.log.info("Live Session finalized: \(transcript.utterances.count) utterances, \(transcript.speakers.count) speakers")
-            } catch {
-                Self.log.error("Live Session failed to stop: \(error, privacy: .public)")
-                library.failure = "The Live Session couldn't be finalized: \(error.localizedDescription)"
-            }
-        }
+    func pause() { runner.pause() }
+    func resume() { runner.resume() }
+    func stop() { runner.stop() }
+    func keepRecording() { runner.keepRecording() }
+
+    func showSilenceWarning(until: Date) {
+        silenceWarningUntil = until
+        let minutes = Int(runner.session.silenceTimeout.components.seconds / 60)
+        warningPill.show(SilenceWarning(until: until, minutes: minutes) { [weak self] in self?.keepRecording() })
     }
 
-    private func report(_ fraction: Double) {
-        guard case .finalizing(let title, let progress) = phase, fraction > progress else { return }
-        phase = .finalizing(title: title, progress: fraction)
+    func hideSilenceWarning() {
+        silenceWarningUntil = nil
+        warningPill.hide()
+    }
+
+    func finalize(_ recorded: Transcript, folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        // Kept before Finalize, so the tracks stay in the Library even if Finalize fails.
+        try library.keep(recorded)
+        guard let transcriber = try await model.readyTranscriber() else { throw LiveSessionFeatureError.noModel }
+        try await diarizer.prepare()
+        let transcript = try await LiveSessionFinalizer(transcriber: transcriber, diarizer: diarizer)
+            .run(recorded, folder: folder, progress: progress)
+        try library.keep(transcript)
+        Self.log.info("Live Session finalized: \(transcript.utterances.count) utterances, \(transcript.speakers.count) speakers")
+    }
+
+    func failed(_ error: any Error) {
+        library.failure = (error as? LiveSessionFeatureError)?.errorDescription
+            ?? "The Live Session ran into a problem: \(error.localizedDescription)"
     }
 }
 
@@ -84,13 +87,33 @@ enum LiveSessionFeatureError: LocalizedError {
     case busy
     case missingPermissions([Permission])
     case noLibrary
+    case noModel
 
     var errorDescription: String? {
         switch self {
         case .busy: "A Live Session is already running or finalizing."
         case .missingPermissions(let missing): "A Live Session needs \(missing.map(\.title).formatted(.list(type: .and)))."
         case .noLibrary: "Escriba can't open its Library, so it has nowhere to keep the recording."
+        case .noModel: "The Live Session was saved, but the speech model isn't available to Finalize it."
         }
+    }
+}
+
+/// The floating warning before a silent Live Session stops; clicking it keeps recording.
+private struct SilenceWarning: View {
+    let until: Date
+    let minutes: Int
+    let keepRecording: () -> Void
+
+    var body: some View {
+        Button(action: keepRecording) {
+            HStack(spacing: 6) {
+                Image(systemName: "speaker.slash.fill")
+                Text("No sound for \(minutes) min. Stopping in \(Text(timerInterval: .now...until, countsDown: true).monospacedDigit()).")
+                Text("Keep Recording").bold()
+            }
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -100,41 +123,89 @@ struct LiveSessionMenu: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        switch liveSession.phase {
+        let recording = liveSession.runner.recording
+        let name = recording?.sourceApp.name ?? ""
+        switch liveSession.state {
         case .idle:
             Button("Start Live Session…") {
                 openWindow(id: LiveSessionWindow.windowID)
                 NSApp.activate()
             }
-        case .recording(let recording):
-            Text("Recording \(recording.sourceApp.name) in \(recording.language.name)")
+        case .recording(_, _, let silence):
+            Text("Recording \(name) in \(recording?.language.name ?? "")")
+            if case .warning = silence {
+                Button("Keep Recording") { liveSession.keepRecording() }
+            }
+            Button("Pause Live Session") { liveSession.pause() }
             Button("Stop Live Session") { liveSession.stop() }
-        case .finalizing(let title, let progress):
-            Text("Finalizing \(title)… \(Int(progress * 100))%")
+        case .paused:
+            Text("Paused \(name)")
+            Button("Resume Live Session") { liveSession.resume() }
+            Button("Stop Live Session") { liveSession.stop() }
+        case .stopping:
+            Text("Stopping \(name)…")
+        case .finalizing(let progress):
+            Text("Finalizing \(name)… \(Int(progress * 100))%")
         }
     }
 }
 
-/// The menu bar label, which turns into a recording indicator for the whole Live Session.
+/// The menu bar label, which turns into a Live Session indicator: recorded time, paused, the silence countdown, and
+/// Finalize.
 struct LiveSessionMenuBarLabel: View {
     @Environment(LiveSessionFeature.self) private var liveSession
 
     var body: some View {
-        switch liveSession.phase {
+        let recorded = liveSession.runner.session.recorded(at: .now)
+        switch liveSession.state {
         case .idle:
             MenuBarLabel()
-        case .recording(let recording):
+        case .recording:
+            if let until = liveSession.silenceWarningUntil {
+                HStack {
+                    Image(systemName: "speaker.slash.fill")
+                    Text(timerInterval: .now...until, countsDown: true)
+                        .monospacedDigit()
+                }
+                .accessibilityLabel("The silent Live Session is about to stop")
+            } else {
+                HStack {
+                    Image(systemName: "record.circle.fill")
+                    Text(Date.now.addingTimeInterval(-recorded.timeInterval), style: .timer)
+                        .monospacedDigit()
+                }
+                .accessibilityLabel("Recording a Live Session")
+            }
+        case .paused:
             HStack {
-                Image(systemName: "record.circle.fill")
-                Text(recording.startedAt, style: .timer)
+                Image(systemName: "pause.circle.fill")
+                Text(recorded.formatted(.time(pattern: recorded >= .seconds(3600) ? .hourMinuteSecond : .minuteSecond)))
                     .monospacedDigit()
             }
-            .accessibilityLabel("Recording a Live Session")
-        case .finalizing:
+            .accessibilityLabel("Live Session paused")
+        case .stopping, .finalizing:
             HStack {
                 Image(systemName: "waveform.badge.ellipsis")
                 Text("Finalizing")
             }
+        }
+    }
+}
+
+struct LiveSessionSettingsSection: View {
+    @Environment(LiveSessionFeature.self) private var liveSession
+
+    var body: some View {
+        @Bindable var liveSession = liveSession
+        Section("Live Session") {
+            Picker("Stop after silence", selection: $liveSession.silenceTimeoutMinutes) {
+                ForEach(LiveSessionSettings.silenceTimeoutChoices, id: \.self) { minutes in
+                    Text("\(minutes) min").tag(minutes)
+                }
+            }
+            Text("When neither the Source App nor your microphone makes a sound for this long, Escriba warns you, then stops and Finalizes the session \(LiveSession.defaultSilenceGrace.components.seconds) seconds later unless there's sound or you click Keep Recording. Applies to the next Live Session.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 }

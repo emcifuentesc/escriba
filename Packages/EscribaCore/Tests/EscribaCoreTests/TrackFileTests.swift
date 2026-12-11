@@ -81,4 +81,25 @@ import Testing
 
         #expect(try await AudioDecoder.decode(url).samples.count == 50 * 441)
     }
+
+    @Test func aligningPadsTheShorterTrackWithSilenceBeforeLaterSamples() async throws {
+        let queue = DispatchQueue(label: "aligned")
+        let otherURL = url.deletingPathExtension().appendingPathExtension("other.caf")
+        let short = try TrackRecorder(url: url, queue: queue)
+        let long = try TrackRecorder(url: otherURL, queue: queue)
+        short.append([Float](repeating: 0.5, count: 1_000))
+        long.append([Float](repeating: 0.5, count: 1_600))
+
+        TrackRecorder.alignEnds([short, long])
+        short.append([0.25])
+        long.append([0.25])
+        try await short.finish()
+        try await long.finish()
+
+        let shortSamples = try await AudioDecoder.decode(url).samples
+        #expect(shortSamples.count == 1_601)
+        #expect(shortSamples[1_000..<1_600].allSatisfy { $0 == 0 })
+        #expect(abs(shortSamples[1_600] - 0.25) < 0.001)
+        #expect(try await AudioDecoder.decode(otherURL).samples.count == 1_601)
+    }
 }

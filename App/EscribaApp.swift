@@ -46,6 +46,7 @@ struct EscribaApp: App {
                 .environment(appDelegate.modelState)
                 .environment(appDelegate.dictation)
                 .environment(appDelegate.language)
+                .environment(appDelegate.liveSession)
         }
     }
 }
