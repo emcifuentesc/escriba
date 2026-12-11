@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// A running Live Session: the Source App's sound and the microphone, each written to its own track in the Library
 /// as it is recorded. Its language is fixed when it starts, whatever happens to the Active Language meanwhile.
@@ -16,6 +17,8 @@ public final class LiveSessionRecording {
     private let microphone = MicrophoneStream()
     private let microphoneRecorder: TrackRecorder
     private let sourceAppRecorder: TrackRecorder
+    private let microphoneLevel = LevelMeter()
+    private let sourceAppLevel = LevelMeter()
     private var tap: SourceAppTap?
 
     /// Starts recording both tracks into `folder`, which is created. On failure nothing keeps recording.
@@ -25,27 +28,35 @@ public final class LiveSessionRecording {
         self.language = language
         self.folder = folder
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        microphoneRecorder = try TrackRecorder(url: folder.appending(path: Self.microphoneTrack.fileName))
-        sourceAppRecorder = try TrackRecorder(url: folder.appending(path: Self.sourceAppTrack.fileName))
-
-        let sourceAppRecorder = sourceAppRecorder
-        let microphoneRecorder = microphoneRecorder
-        tap = try SourceAppTap(sourceApp) { sourceAppRecorder.append($0) }
-        do {
-            try microphone.start { microphoneRecorder.append($0) }
-        } catch {
-            tap?.stop()
-            throw error
-        }
+        let queue = DispatchQueue(label: "LiveSessionRecording.\(id)", qos: .userInitiated)
+        microphoneRecorder = try TrackRecorder(url: folder.appending(path: Self.microphoneTrack.fileName), queue: queue)
+        sourceAppRecorder = try TrackRecorder(url: folder.appending(path: Self.sourceAppTrack.fileName), queue: queue)
         startedAt = .now
+        try startSources()
+    }
+
+    /// Stops both sources and keeps the tracks open, so paused time is left out of them (ADR 0005). The shorter
+    /// track is padded with silence to the end of the longer, so what `resume` records starts at the same moment in
+    /// both.
+    public func pause() {
+        stopSources()
+        TrackRecorder.alignEnds([microphoneRecorder, sourceAppRecorder])
+    }
+
+    /// Restarts both sources after `pause`. On failure neither is running.
+    public func resume() throws {
+        try startSources()
+    }
+
+    /// The RMS of each track since the previous call.
+    public func levels() -> TrackLevels {
+        TrackLevels(microphone: microphoneLevel.take(), sourceApp: sourceAppLevel.take())
     }
 
     /// Stops both tracks, waits for them to reach the disk, and returns the Transcript to Finalize: no Utterances yet,
     /// and the two tracks it keeps in the Library.
     public func stop() async throws -> Transcript {
-        tap?.stop()
-        tap = nil
-        microphone.stop()
+        stopSources()
         try await microphoneRecorder.finish()
         try await sourceAppRecorder.finish()
         return Transcript(
@@ -55,6 +66,51 @@ public final class LiveSessionRecording {
             language: language,
             libraryTracks: [Self.microphoneTrack, Self.sourceAppTrack]
         )
+    }
+
+    private func startSources() throws {
+        let (sourceAppRecorder, sourceAppLevel) = (sourceAppRecorder, sourceAppLevel)
+        let (microphoneRecorder, microphoneLevel) = (microphoneRecorder, microphoneLevel)
+        tap = try SourceAppTap(sourceApp) { samples in
+            sourceAppLevel.add(samples)
+            sourceAppRecorder.append(samples)
+        }
+        do {
+            try microphone.start { samples in
+                microphoneLevel.add(samples)
+                microphoneRecorder.append(samples)
+            }
+        } catch {
+            stopSources()
+            throw error
+        }
+    }
+
+    private func stopSources() {
+        tap?.stop()
+        tap = nil
+        microphone.stop()
+    }
+}
+
+/// Adds up a track's loudness on its audio thread until it is read.
+final class LevelMeter: Sendable {
+    private let sums = Mutex<(squares: Float, count: Int)>((0, 0))
+
+    func add(_ samples: [Float]) {
+        let squares = samples.reduce(0) { $0 + $1 * $1 }
+        sums.withLock {
+            $0.squares += squares
+            $0.count += samples.count
+        }
+    }
+
+    /// The RMS of the samples added since the last call; 0 when there were none.
+    func take() -> Float {
+        sums.withLock { sums in
+            defer { sums = (0, 0) }
+            return sums.count == 0 ? 0 : (sums.squares / Float(sums.count)).squareRoot()
+        }
     }
 }
 

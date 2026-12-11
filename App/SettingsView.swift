@@ -29,6 +29,7 @@ struct SettingsView: View {
             }
             DictationSettingsSection()
             LanguageSettingsSection()
+            LiveSessionSettingsSection()
         }
         .formStyle(.grouped)
         .frame(width: 520)

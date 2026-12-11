@@ -13,6 +13,9 @@ public final class TrackFileWriter {
     private var pending: [Float] = []
     private var writtenBytes: Int64 = 0
 
+    /// Every sample appended so far, written or pending.
+    public var sampleCount: Int { Int(writtenBytes) / 2 + pending.count }
+
     public init(url: URL, flushLength: Int = TrackFileWriter.defaultFlushLength) throws {
         precondition(flushLength > 0)
         guard FileManager.default.createFile(atPath: url.path, contents: CAF.header) else {
@@ -96,21 +99,37 @@ public final class TrackRecorder: Sendable {
     private nonisolated(unsafe) let writer: TrackFileWriter
     private let failure = Mutex<(any Error)?>(nil)
 
-    public init(url: URL) throws {
+    /// Recorders given the same `queue` write in the order their samples were appended, across all of them.
+    public init(url: URL, queue: DispatchQueue? = nil) throws {
         self.url = url
         writer = try TrackFileWriter(url: url)
-        queue = DispatchQueue(label: "TrackRecorder.\(url.lastPathComponent)", qos: .userInitiated)
+        self.queue = queue ?? DispatchQueue(label: "TrackRecorder.\(url.lastPathComponent)", qos: .userInitiated)
     }
 
     public func append(_ samples: [Float]) {
         guard !samples.isEmpty else { return }
-        queue.async { [self] in
-            guard failure.withLock({ $0 == nil }) else { return }
-            do {
-                try writer.append(samples)
-            } catch {
-                failure.withLock { $0 = error }
+        queue.async { [self] in write(samples) }
+    }
+
+    /// Once everything already appended is written, pads the shorter `recorders` with silence so they all end on the
+    /// same sample. They must share a queue.
+    public static func alignEnds(_ recorders: [TrackRecorder]) {
+        guard let queue = recorders.first?.queue else { return }
+        precondition(recorders.allSatisfy { $0.queue === queue })
+        queue.async {
+            let end = recorders.map(\.writer.sampleCount).max() ?? 0
+            for recorder in recorders where recorder.writer.sampleCount < end {
+                recorder.write([Float](repeating: 0, count: end - recorder.writer.sampleCount))
             }
+        }
+    }
+
+    private func write(_ samples: [Float]) {
+        guard failure.withLock({ $0 == nil }) else { return }
+        do {
+            try writer.append(samples)
+        } catch {
+            failure.withLock { $0 = error }
         }
     }
 
