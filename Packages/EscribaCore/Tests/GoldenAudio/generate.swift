@@ -55,6 +55,15 @@ let fixtures = [
         Line(voice: paulina, text: "Qué envidia. Yo tengo que ir el mes que viene por trabajo."),
         Line(voice: reed, text: "Entonces te recomiendo pasear por la playa al atardecer."),
     ]),
+    // One voice speaks a single 5 s turn, then another speaks for 20 s: the first voice has too little speech to
+    // survive clustering unless the diarizer embeds it densely enough.
+    Fixture(name: "short-turn-en", language: "en", maxWER: 0.1, lines: [
+        Line(voice: karen, text: "Welcome back, everyone. We have a big night ahead of us, so let's get started."),
+        Line(voice: daniel, text: "Thank you. Our first match brings two newcomers to the ring tonight."),
+        Line(voice: daniel, text: "In the blue corner, from the north side of town, a fighter with three straight wins."),
+        Line(voice: daniel, text: "And in the red corner, the challenger who trained all summer for this moment."),
+        Line(voice: daniel, text: "The referee checks both gloves, and the crowd is already on its feet."),
+    ]),
     Fixture(name: "dictation-en", language: "en", maxWER: 0.1, lines: [
         Line(voice: samantha, text: "Please remind me to call the dentist tomorrow morning and to buy fresh bread on the way home."),
     ]),

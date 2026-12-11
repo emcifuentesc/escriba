@@ -57,9 +57,18 @@ public actor FluidAudioDiarizer: Diarizer {
 
         static func load(from directory: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> Pipeline {
             let models = try await OfflineDiarizerModels.load(from: directory) { progress($0.fractionCompleted) }
-            let manager = OfflineDiarizerManager()
+            let manager = OfflineDiarizerManager(config: config)
             manager.initialize(models: models)
             return Pipeline(manager: manager)
+        }
+
+        /// VBx's prior was tuned in pyannote's recipe with a segmentation window every 1 s. FluidAudio steps every
+        /// 2 s for speed, which halves the embeddings, so each one counts twice as much here (Fa 0.07 → 0.14).
+        /// Otherwise a voice with a single short turn has too little evidence and is merged into another voice.
+        static var config: OfflineDiarizerConfig {
+            var config = OfflineDiarizerConfig()
+            config.clustering.warmStartFa = 2 * OfflineDiarizerConfig.Clustering.community.warmStartFa
+            return config
         }
 
         func diarize(_ samples: [Float], progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
