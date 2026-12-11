@@ -1,0 +1,114 @@
+import AppKit
+import EscribaCore
+import Observation
+import os
+import UniformTypeIdentifiers
+
+/// The Library as the app shows it, and the one File Transcription that may be running (the Queue is #6).
+@MainActor @Observable
+final class LibraryModel {
+    enum Activity: Equatable {
+        case idle
+        case transcribing(fileName: String, progress: Double)
+    }
+
+    private(set) var transcripts: [Transcript] = []
+    private(set) var activity: Activity = .idle
+    /// The last failure, shown until dismissed.
+    var failure: String? {
+        didSet { if failure != nil { windowRequests += 1 } }
+    }
+    /// Bumped to bring the Library window forward, where progress and failures show.
+    private(set) var windowRequests = 0
+    var selection: Transcript.ID?
+
+    static let supportedTypes: [UTType] = [.audiovisualContent]
+
+    @ObservationIgnored private let model: ModelState
+    @ObservationIgnored private let library: Library?
+    private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "library")
+
+    init(model: ModelState) {
+        self.model = model
+        var library: Library?
+        do {
+            library = try Library(storeURL: Library.defaultStoreURL)
+            let loaded = try library?.transcripts() ?? []
+            transcripts = loaded
+            Self.log.info("Library opened with \(loaded.count) transcripts")
+        } catch {
+            Self.log.error("Can't open the Library: \(error, privacy: .public)")
+            failure = "Escriba can't open its Library: \(error.localizedDescription)"
+        }
+        self.library = library
+    }
+
+    func chooseFile() {
+        NSApp.activate()
+        let panel = NSOpenPanel()
+        panel.message = "Choose an audio or video file to transcribe."
+        panel.prompt = "Transcribe"
+        panel.allowedContentTypes = Self.supportedTypes
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        transcribe(url)
+    }
+
+    func transcribe(_ url: URL) {
+        if case .transcribing(let fileName, _) = activity {
+            failure = "Escriba is still transcribing \(fileName). Try again when it finishes."
+            return
+        }
+        guard let library else { return }
+
+        activity = .transcribing(fileName: url.lastPathComponent, progress: 0)
+        windowRequests += 1
+        Task {
+            defer { activity = .idle }
+            do {
+                guard let transcriber = try await readyTranscriber() else {
+                    failure = "The speech model isn't available. Check its status in the menu bar, then try again."
+                    return
+                }
+                let transcript = try await FileTranscription(transcriber: transcriber).run(url) { fraction in
+                    Task { @MainActor [weak self] in self?.reportProgress(fraction, for: url) }
+                }
+                try library.save(transcript)
+                transcripts = try library.transcripts()
+                selection = transcript.id
+                Self.log.info("Transcribed \(url.lastPathComponent, privacy: .public): \(transcript.utterances.count) utterances")
+            } catch is CancellationError {
+            } catch {
+                Self.log.error("Transcribing \(url.lastPathComponent, privacy: .public) failed: \(error, privacy: .public)")
+                failure = error.localizedDescription
+            }
+        }
+    }
+
+    func delete(_ id: Transcript.ID) {
+        guard let library else { return }
+        do {
+            try library.delete(id)
+            transcripts = try library.transcripts()
+            if selection == id { selection = nil }
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+
+    /// Waits while the model is still being checked, downloaded or loaded, as it is right after launch.
+    private func readyTranscriber() async throws -> (any Transcriber)? {
+        while true {
+            if let transcriber = model.transcriber { return transcriber }
+            switch model.phase {
+            case .checking, .downloading, .loading: try await Task.sleep(for: .milliseconds(250))
+            case .ready, .notPublished, .failed: return nil
+            }
+        }
+    }
+
+    private func reportProgress(_ fraction: Double, for url: URL) {
+        guard case .transcribing(let fileName, let progress) = activity, fileName == url.lastPathComponent, fraction > progress else { return }
+        activity = .transcribing(fileName: fileName, progress: fraction)
+    }
+}

@@ -2,7 +2,7 @@ import CohereMetal
 import Foundation
 
 /// The model's 14 languages, plus **Auto** to let it detect the language.
-public enum Language: String, CaseIterable, Sendable {
+public enum Language: String, CaseIterable, Sendable, Codable {
     case auto
     case arabic = "ar"
     case german = "de"
@@ -23,7 +23,7 @@ public enum Language: String, CaseIterable, Sendable {
     public var hasWordTimestamps: Bool { self != .chinese && self != .japanese }
 }
 
-public struct TimedWord: Sendable, Equatable {
+public struct TimedWord: Sendable, Equatable, Codable {
     public let text: String
     /// Seconds from the start of the samples.
     public let start: TimeInterval
