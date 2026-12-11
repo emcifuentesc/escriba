@@ -108,9 +108,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// One for the whole app, so the speaker models load once for File Transcriptions and Live Sessions.
     let diarizer = FluidAudioDiarizer()
     let language = LanguageFeature()
-    private(set) lazy var dictation = DictationFeature(permissions: permissions, model: modelState, language: language)
-    lazy var library = LibraryModel(model: modelState, diarizer: diarizer)
-    private(set) lazy var liveSession = LiveSessionFeature(permissions: permissions, model: modelState, library: library, diarizer: diarizer)
+    /// Dictation and Live Sessions claim it; the Queue yields while they do.
+    let activity = InteractiveActivity()
+    private(set) lazy var dictation = DictationFeature(permissions: permissions, model: modelState, language: language, activity: activity)
+    lazy var library = LibraryModel(model: modelState, diarizer: diarizer, activity: activity)
+    private(set) lazy var liveSession = LiveSessionFeature(
+        permissions: permissions,
+        model: modelState,
+        library: library,
+        diarizer: diarizer,
+        activity: activity
+    )
 
     func application(_ application: NSApplication, open urls: [URL]) {
         library.transcribe(urls)

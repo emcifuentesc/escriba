@@ -22,7 +22,7 @@ final class DictationFeature {
     /// The latest inserted Dictations, newest first.
     var history: [String] { runner.history.entries }
 
-    init(permissions: PermissionCenter, model: ModelState, language: LanguageFeature) {
+    init(permissions: PermissionCenter, model: ModelState, language: LanguageFeature, activity: InteractiveActivity) {
         self.permissions = permissions
         self.model = model
         hotkey = settings.hotkey
@@ -33,7 +33,8 @@ final class DictationFeature {
             transcriber: { [unowned self] in
                 self.permissions.missingPermissions(for: .dictation).isEmpty ? self.model.transcriber : nil
             },
-            activeLanguage: { language.active.language }
+            activeLanguage: { language.active.language },
+            activity: activity
         )
         monitor = HotkeyMonitor(hotkey: hotkey) { [unowned self] event in
             runner.handle(event)

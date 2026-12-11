@@ -26,6 +26,7 @@ public final class DictationRunner {
     @ObservationIgnored private let transcriber: @MainActor () -> (any Transcriber)?
     @ObservationIgnored private let activeLanguage: @MainActor () -> Language
     @ObservationIgnored private let now: @MainActor () -> ContinuousClock.Instant
+    @ObservationIgnored private let activity: InteractiveActivity?
     @ObservationIgnored private var releasedAt: ContinuousClock.Instant?
     @ObservationIgnored private var tapWindow: Task<Void, Never>?
     @ObservationIgnored private var transcription: Task<Void, Never>?
@@ -39,7 +40,8 @@ public final class DictationRunner {
         indicator: any DictationIndicator,
         transcriber: @escaping @MainActor () -> (any Transcriber)?,
         activeLanguage: @escaping @MainActor () -> Language,
-        now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }
+        now: @escaping @MainActor () -> ContinuousClock.Instant = { .now },
+        activity: InteractiveActivity? = nil
     ) {
         self.capture = capture
         self.inserter = inserter
@@ -47,6 +49,7 @@ public final class DictationRunner {
         self.transcriber = transcriber
         self.activeLanguage = activeLanguage
         self.now = now
+        self.activity = activity
     }
 
     public func handle(_ event: DictationEvent) {
@@ -59,6 +62,8 @@ public final class DictationRunner {
         for effect in effects {
             perform(effect)
         }
+        // From the first press until the text is inserted or dropped, the Queue stays off the speech model.
+        if controller.state == .idle { activity?.release(.dictation) } else { activity?.claim(.dictation) }
     }
 
     /// Resolves once the in-flight transcription, if any, has been handled.

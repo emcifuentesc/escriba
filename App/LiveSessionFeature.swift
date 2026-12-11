@@ -16,19 +16,27 @@ final class LiveSessionFeature: LiveSessionHost {
     private(set) var silenceWarningUntil: Date?
 
     let permissions: PermissionCenter
-    @ObservationIgnored private(set) lazy var runner = LiveSessionRunner(host: self)
+    @ObservationIgnored private(set) lazy var runner = LiveSessionRunner(host: self, activity: activity)
     @ObservationIgnored private let settings = LiveSessionSettings()
     @ObservationIgnored private let model: ModelState
     @ObservationIgnored private let library: LibraryModel
     @ObservationIgnored private let diarizer: FluidAudioDiarizer
     @ObservationIgnored private let warningPill = FloatingPill(heightAboveDock: 60, clickable: true)
+    @ObservationIgnored private let activity: InteractiveActivity
     private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "live-session")
 
-    init(permissions: PermissionCenter, model: ModelState, library: LibraryModel, diarizer: FluidAudioDiarizer) {
+    init(
+        permissions: PermissionCenter,
+        model: ModelState,
+        library: LibraryModel,
+        diarizer: FluidAudioDiarizer,
+        activity: InteractiveActivity
+    ) {
         self.permissions = permissions
         self.model = model
         self.library = library
         self.diarizer = diarizer
+        self.activity = activity
         silenceTimeoutMinutes = settings.silenceTimeoutMinutes
     }
 

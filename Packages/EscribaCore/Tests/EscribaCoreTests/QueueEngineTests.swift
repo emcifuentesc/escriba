@@ -15,23 +15,22 @@ struct QueueEngineTests {
         try await diarizer.prepare()
         let library = try Library(storeURL: URL.temporaryDirectory.appending(path: "escriba-queue-\(UUID().uuidString)/Library.store"))
         let started = ContinuousClock.now
-        let queue = Queue { transcript in
+        let queue = Queue(activity: InteractiveActivity()) { transcript in
             try library.save(transcript)
             print("Kept \(transcript.title) at \(ContinuousClock.now - started)")
         }
 
         let ids = files.map { url in
-            queue.enqueue(url.lastPathComponent) { report in
+            queue.enqueue(url.lastPathComponent) { report, checkpoint in
                 print("Started \(url.lastPathComponent) at \(ContinuousClock.now - started)")
-                return try await FileTranscription(transcriber: transcriber, diarizer: diarizer).run(url) { report(.finalizing, $0) }
+                return try await FileTranscription(transcriber: transcriber, diarizer: diarizer).run(url, progress: { report(.finalizing, $0) }, checkpoint: checkpoint)
             }
         }
-        #expect(queue.items.filter { if case .running = $0.state { true } else { false } }.count == 1)
-
         while true {
             if case .running(.finalizing, let progress) = queue.items[0].state, progress > 0 { break }
             try await Task.sleep(for: .milliseconds(10))
         }
+        #expect(queue.items.filter { if case .running = $0.state { true } else { false } }.count == 1)
         print("Cancelling \(files[0].lastPathComponent) at \(queue.items[0].state), \(ContinuousClock.now - started)")
         queue.cancel(ids[0])
         #expect(queue.items[0].state == .cancelled)
