@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import Synchronization
 
 public enum AudioDecoderError: Error, Equatable {
     /// AVFoundation can't open or read the file: not a media file, or damaged.
@@ -62,9 +63,37 @@ public enum AudioDecoder {
             throw AudioDecoderError.unreadable(fileName: fileName, reason: reader.error?.localizedDescription ?? "can't start reading")
         }
 
+        let job = ReadJob(reader: reader, output: output, fileName: fileName)
+        let cancelled = CancellationFlag()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                readQueue.async {
+                    continuation.resume(with: Result { try job.run(cancelled: cancelled) })
+                }
+            }
+        } onCancel: {
+            cancelled.set()
+        }
+    }
+
+    /// `copyNextSampleBuffer` blocks until CoreMedia decodes the next buffer. Blocking the cooperative pool with it
+    /// starves the pool on machines with few cores (CI runners hung with three decodes at once), so reading runs here.
+    private static let readQueue = DispatchQueue(label: "AudioDecoder.read", qos: .userInitiated, attributes: .concurrent)
+}
+
+/// A started reader handed off whole to one `readQueue` job, which is its only user from then on.
+private struct ReadJob: @unchecked Sendable {
+    let reader: AVAssetReader
+    let output: AVAssetReaderTrackOutput
+    let fileName: String
+
+    func run(cancelled: CancellationFlag) throws -> AudioTrack {
         var samples: [Float] = []
         while let buffer = output.copyNextSampleBuffer() {
-            try Task.checkCancellation()
+            if cancelled.isSet {
+                reader.cancelReading()
+                throw CancellationError()
+            }
             guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
             let byteCount = CMBlockBufferGetDataLength(block)
             let start = samples.count
@@ -83,4 +112,10 @@ public enum AudioDecoder {
         }
         return AudioTrack(samples: samples)
     }
+}
+
+private final class CancellationFlag: Sendable {
+    private let flag = Atomic<Bool>(false)
+    var isSet: Bool { flag.load(ordering: .acquiring) }
+    func set() { flag.store(true, ordering: .releasing) }
 }
