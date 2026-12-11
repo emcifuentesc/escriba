@@ -199,6 +199,81 @@ extension Golden {
             print("Microphone track: \(Double(microphone.count) / 16_000) s, RMS \(Self.rms(microphone)), silence threshold \(LiveSession.defaultSilenceThreshold)")
         }
 
+        /// From #18, why a Live Session records the microphone without voice processing. Plays a short clip quietly as
+        /// the Source App twice, tapping it from the start and starting the microphone 2 s in, without and then with
+        /// voice processing. Prints the Source App track's level after the microphone started relative to before, and
+        /// how much of the Source App the microphone heard: the correlation of their 10 ms loudness at the best lag up to
+        /// 0.5 s, and the clip's words in its transcription. Echo only reaches the microphone from speakers, so the
+        /// second part means something only on the Mac's speakers.
+        @Test func voiceProcessingAndTheSourceAppTap() async throws {
+            let fixture = try GoldenAudio.fixture("dictation-en")
+            let transcriber = try await GoldenAudio.transcriber()
+            let played = Set(WordErrorRate.words(fixture.text))
+            print("Output route: \(AudioOutputRoute.current())")
+            for voiceProcessing in [false, true] {
+                let player = try Self.launch("/usr/bin/afplay", ["-v", "0.25", fixture.audio.path])
+                let sourceApp = try await Self.sourceApp(pid: player.processIdentifier)
+                let sourceSamples = Mutex<[Float]>([])
+                let microphoneSamples = Mutex<[Float]>([])
+                let tap = try SourceAppTap(sourceApp) { samples in sourceSamples.withLock { $0 += samples } }
+                try await Task.sleep(for: .seconds(2))
+                let microphone = MicrophoneStream(voiceProcessing: voiceProcessing)
+                let starting = ContinuousClock.now
+                let tappedBefore = sourceSamples.withLock(\.count)
+                try microphone.start { samples in microphoneSamples.withLock { $0 += samples } }
+                let started = ContinuousClock.now
+                while player.isRunning {
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                microphone.stop()
+                tap.stop()
+                let elapsed = (ContinuousClock.now - started).timeInterval
+                let source = sourceSamples.withLock(\.self)
+                let heard = microphoneSamples.withLock(\.self)
+
+                let settle = 16_000
+                let before = Self.rms(Array(source[settle / 2..<tappedBefore]))
+                let after = Self.rms(Array(source[min(tappedBefore + settle, source.count)..<max(source.count - settle / 2, tappedBefore + settle)]))
+                let change = 20 * log10(Double(after / before))
+                let echoed = WordErrorRate.words(try await transcriber.transcribe(heard, language: .english).text)
+                print(String(
+                    format: "Voice processing %@: the microphone started in %.2f s and recorded %.2f s of %.2f s; Source App level %+.1f dB once it started; microphone RMS %.4f, loudness correlation with the Source App %.2f, clip words heard %d of %d",
+                    voiceProcessing ? "on" : "off", (started - starting).timeInterval, Double(heard.count) / 16_000, elapsed, change,
+                    Self.rms(heard), Self.loudnessCorrelation(Array(source[tappedBefore...]), heard), echoed.filter(played.contains).count, played.count
+                ))
+                #expect(abs(Double(heard.count) / 16_000 - elapsed) < 0.3, "the microphone records from when it started")
+                if !voiceProcessing {
+                    #expect(abs(change) < 3, "the plain microphone leaves the Source App alone")
+                }
+            }
+        }
+
+        static func loudnessCorrelation(_ a: [Float], _ b: [Float]) -> Double {
+            let window = 160
+            func loudness(_ samples: [Float]) -> [Double] {
+                stride(from: 0, to: samples.count - window + 1, by: window).map { start in
+                    Double((samples[start..<start + window].reduce(0) { $0 + $1 * $1 } / Float(window)).squareRoot())
+                }
+            }
+            let x = loudness(a), y = loudness(b)
+            func pearson(_ x: ArraySlice<Double>, _ y: ArraySlice<Double>) -> Double {
+                let n = Double(x.count)
+                guard n > 1 else { return 0 }
+                let mx = x.reduce(0, +) / n, my = y.reduce(0, +) / n
+                var sxy = 0.0, sxx = 0.0, syy = 0.0
+                for (p, q) in zip(x, y) {
+                    sxy += (p - mx) * (q - my)
+                    sxx += (p - mx) * (p - mx)
+                    syy += (q - my) * (q - my)
+                }
+                return sxx > 0 && syy > 0 ? sxy / (sxx * syy).squareRoot() : 0
+            }
+            return (0...50).map { lag in
+                let count = min(x.count, y.count - lag)
+                return count > 1 ? pearson(x[0..<count], y[lag..<lag + count]) : 0
+            }.max() ?? 0
+        }
+
         static func waitUntilIdle(_ runner: LiveSessionRunner) async throws {
             let started = ContinuousClock.now
             while runner.session.state != .idle {

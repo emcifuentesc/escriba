@@ -4,33 +4,74 @@ import Testing
 
 extension Golden {
     /// The speakers-and-mic case: the microphone hears Me and, quieter and a little late, the Source App coming back out
-    /// of the speakers. That Echo must never be attributed to Me.
+    /// of the speakers. At the end Me talks over the Source App. That Echo must never be attributed to Me, and Me's own
+    /// speech, overlapping or not, must stay.
     @Suite struct Echo {
         static let directory = GoldenAudio.directory.appending(path: "echo", directoryHint: .isDirectory)
         static let maxWER = 0.15
+        static let maxDraftWER = 0.25
+
+        static func tracks() async throws -> (sourceApp: AudioTrack, microphone: AudioTrack) {
+            (
+                AudioTrack(samples: try await AudioDecoder.decode(directory.appending(path: "source-app.m4a")).samples),
+                AudioTrack(samples: try await AudioDecoder.decode(directory.appending(path: "microphone.m4a")).samples, role: .me)
+            )
+        }
+
+        static func reference(_ name: String) throws -> String {
+            try String(contentsOf: directory.appending(path: name), encoding: .utf8)
+        }
+
+        static func print(_ transcript: Transcript) {
+            for utterance in transcript.utterances {
+                Swift.print(String(format: "[%6.2f-%6.2f] %@: %@", utterance.start, utterance.end, transcript.speaker(utterance.speaker)?.name ?? "?", utterance.text))
+            }
+        }
 
         @Test func theSourceAppIsItsSpeakersAndMeIsOnlyMe() async throws {
-            let sourceApp = AudioTrack(samples: try await AudioDecoder.decode(Self.directory.appending(path: "source-app.m4a")).samples)
-            let microphone = AudioTrack(samples: try await AudioDecoder.decode(Self.directory.appending(path: "microphone.m4a")).samples, role: .me)
-            let transcript = try await Finalizer(transcriber: try await GoldenAudio.transcriber(), diarizer: try await GoldenAudio.diarizer())
-                .finalize(tracks: [sourceApp, microphone], language: .english, prior: Transcript(title: "", language: .english))
+            let (sourceApp, microphone) = try await Self.tracks()
+            let finalizer = Finalizer(transcriber: try await GoldenAudio.transcriber(), diarizer: try await GoldenAudio.diarizer())
+            let transcript = try await finalizer.finalize(tracks: [sourceApp, microphone], language: .english, prior: Transcript(title: "", language: .english))
+            let unfiltered = try await finalizer.finalize(tracks: [microphone], language: .english, prior: Transcript(title: "", language: .english))
 
-            for utterance in transcript.utterances {
-                print(String(format: "[%6.2f-%6.2f] %@: %@", utterance.start, utterance.end, transcript.speaker(utterance.speaker)?.name ?? "?", utterance.text))
-            }
+            Self.print(transcript)
             let me = try #require(transcript.speakers.first { $0.role == .me })
             func text(_ isMe: Bool) -> String {
                 transcript.utterances.filter { ($0.speaker == me.id) == isMe }.map(\.text).joined(separator: " ")
             }
-            let sourceAppWER = WordErrorRate(reference: try String(contentsOf: Self.directory.appending(path: "source-app.txt"), encoding: .utf8), hypothesis: text(false))
-            let meWER = WordErrorRate(reference: try String(contentsOf: Self.directory.appending(path: "me.txt"), encoding: .utf8), hypothesis: text(true))
-            print("Source App: \(sourceAppWER)")
-            print("Me: \(meWER)")
+            let sourceAppWER = WordErrorRate(reference: try Self.reference("source-app.txt"), hypothesis: text(false))
+            let meWER = WordErrorRate(reference: try Self.reference("me.txt"), hypothesis: text(true))
+            let unfilteredWER = WordErrorRate(reference: try Self.reference("me.txt"), hypothesis: unfiltered.utterances.map(\.text).joined(separator: " "))
+            Swift.print("Source App: \(sourceAppWER)")
+            Swift.print("Me: \(meWER)")
+            Swift.print("Me without the Echo filter: \(unfilteredWER)")
 
             #expect(sourceAppWER.rate <= Self.maxWER, "\(sourceAppWER)")
-            withKnownIssue("Echo is attributed to Me until the Echo filter (#18)") {
-                #expect(meWER.rate <= Self.maxWER, "\(meWER)")
+            #expect(meWER.rate <= Self.maxWER, "\(meWER)")
+            #expect(WordErrorRate.words(text(true)).contains("tonight"), "Me talking over the Source App is kept")
+        }
+
+        /// The same tracks through the Draft Transcript, with real Silero VAD and the real transcriber, as fast as they go.
+        @Test func theDraftKeepsEchoOffMeToo() async throws {
+            let (sourceApp, microphone) = try await Self.tracks()
+            let transcriber = try await GoldenAudio.transcriber()
+            let voiceActivity = SileroVoiceActivity(modelsDirectory: URL.temporaryDirectory.appending(path: "escriba-vad-models"))
+            let live = LiveDraft(
+                Drafting(voiceActivity: voiceActivity, transcriber: { transcriber }),
+                draft: Transcript(title: "Echo", language: .english, speakers: [LiveDraft.me])
+            ) { _ in }
+            for start in stride(from: 0, to: max(sourceApp.samples.count, microphone.samples.count), by: 320) {
+                live.microphone.append(Array(microphone.samples[min(start, microphone.samples.count)..<min(start + 320, microphone.samples.count)]))
+                live.sourceApp.append(Array(sourceApp.samples[min(start, sourceApp.samples.count)..<min(start + 320, sourceApp.samples.count)]))
             }
+            let draft = await live.finish()
+
+            Self.print(draft)
+            let meText = draft.utterances.filter { $0.speaker == LiveDraft.me.id }.map(\.text).joined(separator: " ")
+            let meWER = WordErrorRate(reference: try Self.reference("me.txt"), hypothesis: meText)
+            Swift.print("Draft Me: \(meWER)")
+            #expect(meWER.rate <= Self.maxDraftWER, "\(meWER)")
+            #expect(WordErrorRate.words(meText).contains("tonight"), "Me talking over the Source App is kept")
         }
     }
 }

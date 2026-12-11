@@ -94,6 +94,7 @@ public struct Finalizer: Sendable {
             }
         }
 
+        drafts = withoutEcho(drafts, tracks: tracks)
         drafts.sort { ($0.start, $0.voice.track) < ($1.start, $1.voice.track) }
         var speakers: [Speaker] = []
         var ids: [Voice: Speaker.ID] = [:]
@@ -149,6 +150,18 @@ public struct Finalizer: Sendable {
 
     private func samples(_ seconds: TimeInterval) -> Int { Int(seconds * AudioTrack.sampleRate) }
 
+    /// Drops the **Echo** of the other tracks from each `.me` track: Me never says what the Source App just said.
+    private func withoutEcho(_ drafts: [Draft], tracks: [AudioTrack]) -> [Draft] {
+        let system = drafts.filter { tracks[$0.voice.track].role == .diarized }.map(\.utterance)
+        guard !system.isEmpty else { return drafts }
+        return drafts.flatMap { draft in
+            guard tracks[draft.voice.track].role == .me else { return [draft] }
+            return EchoFilter.removingEcho(from: [draft.utterance], system: system).map {
+                Draft(voice: draft.voice, start: $0.start, end: $0.end, text: $0.text, words: $0.words)
+            }
+        }
+    }
+
     /// One diarized voice: the diarizer's key, scoped to its track. `key` is nil when the diarizer heard no one.
     private struct Voice: Hashable {
         let track: Int
@@ -162,6 +175,8 @@ public struct Finalizer: Sendable {
         let end: TimeInterval
         let text: String
         let words: [TimedWord]
+
+        var utterance: Utterance { Utterance(speaker: 0, start: start, end: end, text: text, words: words) }
     }
 
     /// One chunk's transcription, placed at its position in the track.

@@ -15,6 +15,7 @@ struct LiveSessionWindow: View {
     @State private var selection: SourceApp.ID?
     @State private var language: Language = .auto
     @State private var failure: String?
+    @State private var outputRoute = AudioOutputRoute.other
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -44,6 +45,12 @@ struct LiveSessionWindow: View {
                 }
                 Text("The language stays fixed for the whole session, even if you switch the Dictation language.")
                     .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if outputRoute == .builtInSpeakers {
+                Label("Sound is playing through the Mac's speakers. Use headphones to keep other voices out of your microphone.", systemImage: "headphones")
+                    .font(.callout)
                     .foregroundStyle(.secondary)
             }
 
@@ -83,6 +90,7 @@ struct LiveSessionWindow: View {
         .task {
             while !Task.isCancelled {
                 apps = SourceAppCatalog.running()
+                outputRoute = AudioOutputRoute.current()
                 try? await Task.sleep(for: .seconds(1))
             }
         }
