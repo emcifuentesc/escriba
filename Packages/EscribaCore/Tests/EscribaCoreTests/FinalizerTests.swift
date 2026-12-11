@@ -26,6 +26,27 @@ import Testing
         }
     }
 
+    @Test func theCheckpointIsAwaitedBeforeEveryChunkAndCanStopThePass() async throws {
+        let speech = SyntheticSpeech(wordCount: 160)
+        let transcriber = WordSampleTranscriber()
+        let checkpoints = Mutex(0)
+        let finalizer = Finalizer(transcriber: transcriber, diarizer: OneVoiceDiarizer())
+        let prior = Transcript(title: "Talk", language: .english)
+
+        _ = try await finalizer.finalize(tracks: [speech.track], language: .english, prior: prior, checkpoint: {
+            checkpoints.withLock { $0 += 1 }
+        })
+        let chunks = transcriber.chunkLengths.count
+        #expect(checkpoints.withLock { $0 } == chunks)
+
+        await #expect(throws: CancellationError.self) {
+            try await finalizer.finalize(tracks: [speech.track], language: .english, prior: prior, checkpoint: {
+                guard checkpoints.withLock({ $0 += 1; return $0 }) <= chunks + 1 else { throw CancellationError() }
+            })
+        }
+        #expect(transcriber.chunkLengths.count == chunks + 1)
+    }
+
     @Test func recordsTheLanguageTheSpeakerAndThePriorIdentity() async throws {
         let prior = Transcript(title: "Interview", language: .auto, originalFileBookmark: Data([1, 2, 3]))
 

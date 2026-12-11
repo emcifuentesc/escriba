@@ -10,7 +10,11 @@ struct DictationRunnerTests {
     private let transcriber = FakeTranscriber(text: "Hello there.")
     private let clock = ManualClock()
 
-    private func runner(transcriber: (any Transcriber)? = nil, language: Language = .english) -> DictationRunner {
+    private func runner(
+        transcriber: (any Transcriber)? = nil,
+        language: Language = .english,
+        activity: InteractiveActivity? = nil
+    ) -> DictationRunner {
         let model = transcriber ?? self.transcriber
         return DictationRunner(
             capture: capture,
@@ -18,7 +22,8 @@ struct DictationRunnerTests {
             indicator: indicator,
             transcriber: { model },
             activeLanguage: { language },
-            now: { [clock] in clock.now }
+            now: { [clock] in clock.now },
+            activity: activity
         )
     }
 
@@ -27,6 +32,36 @@ struct DictationRunnerTests {
         runner.handle(.hotkeyDown)
         clock.advance(held)
         runner.handle(.hotkeyUp)
+    }
+
+    @Test func dictationClaimsTheActivityFromPressUntilInsertion() async {
+        let activity = InteractiveActivity()
+        activity.claim(.liveSession)
+        let runner = runner(activity: activity)
+        capture.recording = Array(repeating: 0.1, count: 16_000)
+
+        runner.handle(.hotkeyDown)
+        #expect(activity.claims == [.dictation, .liveSession])
+        clock.advance(.seconds(1))
+        runner.handle(.hotkeyUp)
+        #expect(activity.claims.contains(.dictation))
+
+        await runner.waitForTranscription()
+        #expect(inserter.inserted == ["Hello there."])
+        #expect(activity.claims == [.liveSession])
+    }
+
+    @Test func aTapThatGoesNowhereReleasesTheActivity() async {
+        let activity = InteractiveActivity()
+        let runner = runner(activity: activity)
+
+        runner.handle(.hotkeyDown)
+        clock.advance(.milliseconds(100))
+        runner.handle(.hotkeyUp)
+        #expect(activity.claims == [.dictation])
+
+        await runner.waitForTapWindow()
+        #expect(activity.isIdle)
     }
 
     @Test func holdSpeakReleaseInsertsTheTranscription() async {

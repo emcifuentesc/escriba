@@ -5,18 +5,20 @@ import Testing
 @MainActor @Suite struct QueueTests {
     let log = EventLog()
     let delivered = Delivered()
+    let activity = InteractiveActivity()
     let queue: Queue
 
     init() {
         let delivered = delivered
-        queue = Queue { delivered.titles.append($0.title) }
+        queue = Queue(activity: activity) { delivered.titles.append($0.title) }
     }
 
     @Test func runsItemsInOrderOneAtATime() async throws {
         for name in ["a", "b", "c"] {
             queue.enqueue(name, work: chunks(name, count: 3))
         }
-        #expect(queue.items.map(\.state) == [.running(phase: .preparing, progress: 0), .queued, .queued])
+        try await eventually { queue.items.first?.state != .queued }
+        #expect(queue.items.dropFirst().allSatisfy { $0.state == .queued })
 
         try await eventually { queue.items.allSatisfy { $0.state == .finished } }
 
@@ -67,7 +69,7 @@ import Testing
     }
 
     @Test func aFailureDoesNotStopLaterItems() async throws {
-        queue.enqueue("a") { _ in throw Broken() }
+        queue.enqueue("a") { _, _ in throw Broken() }
         queue.enqueue("b", work: chunks("b", count: 1))
 
         try await eventually { queue.items.last?.state == .finished }
@@ -79,7 +81,7 @@ import Testing
     }
 
     @Test func aTranscriptThatCantBeKeptFailsItsItem() async throws {
-        let queue = Queue { _ in throw Broken() }
+        let queue = Queue(activity: activity) { _ in throw Broken() }
         queue.enqueue("a", work: chunks("a", count: 1))
 
         try await eventually { queue.items.first?.state == .failed(message: Broken().localizedDescription) }
@@ -88,7 +90,7 @@ import Testing
     @Test func reportsPhaseAndProgressAndNeverGoesBack() async throws {
         let gate = Gate()
         let report = ReportBox()
-        queue.enqueue("a") { progress in
+        queue.enqueue("a") { progress, _ in
             await MainActor.run { report.send = progress }
             await gate.wait()
             return Transcript(title: "a", language: .auto)
@@ -110,12 +112,88 @@ import Testing
         try await eventually { queue.items.first?.state == .finished }
     }
 
-    /// Work that transcribes `count` chunks, checking for cancellation between them as the Finalizer does.
+    @Test func aClaimPausesTheRunningItemAtItsNextChunkAndReleasingResumesIt() async throws {
+        queue.enqueue("a", work: chunks("a", count: 200))
+        try await eventually { await log.chunks(of: "a") >= 2 }
+
+        activity.claim(.dictation)
+        try await eventually { if case .paused(.finalizing, _) = queue.items.first?.state { true } else { false } }
+        let chunksAtPause = await log.chunks(of: "a")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await log.chunks(of: "a") == chunksAtPause)
+
+        activity.release(.dictation)
+        try await eventually { await log.chunks(of: "a") > chunksAtPause }
+        #expect({ if case .running = queue.items.first?.state { true } else { false } }())
+        try await eventually { queue.items.first?.state == .finished }
+        #expect(delivered.titles == ["a"])
+    }
+
+    @Test func overlappingClaimsHoldTheItemUntilTheLastIsReleased() async throws {
+        queue.enqueue("a", work: chunks("a", count: 200))
+        try await eventually { await log.chunks(of: "a") >= 1 }
+
+        activity.claim(.liveSession)
+        activity.claim(.dictation)
+        try await eventually { if case .paused = queue.items.first?.state { true } else { false } }
+        let chunksAtPause = await log.chunks(of: "a")
+
+        activity.release(.dictation)
+        activity.release(.dictation)
+        activity.claim(.liveSession)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await log.chunks(of: "a") == chunksAtPause)
+        #expect({ if case .paused = queue.items.first?.state { true } else { false } }())
+
+        activity.release(.liveSession)
+        try await eventually { queue.items.first?.state == .finished }
+    }
+
+    @Test func cancellingAPausedItemStopsItWithoutWaitingForTheClaimToEnd() async throws {
+        let a = queue.enqueue("a", work: chunks("a", count: 200))
+        queue.enqueue("b", work: chunks("b", count: 1))
+        try await eventually { await log.chunks(of: "a") >= 1 }
+        activity.claim(.liveSession)
+        try await eventually { if case .paused = queue.items.first?.state { true } else { false } }
+        let chunksAtPause = await log.chunks(of: "a")
+
+        queue.cancel(a)
+        #expect(queue.items.first?.state == .cancelled)
+        try await eventually { await log.events.contains("a end") }
+        #expect(queue.items.map(\.name) == ["b"])
+        #expect(await log.chunks(of: "a") == chunksAtPause)
+
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(queue.items.first?.state == .queued)
+        #expect(await !log.events.contains("b start"))
+
+        activity.release(.liveSession)
+        try await eventually { queue.items.first?.state == .finished }
+        #expect(delivered.titles == ["b"])
+    }
+
+    @Test func queuedItemsDontStartWhileAnythingIsClaimed() async throws {
+        activity.claim(.dictation)
+        queue.enqueue("a", work: chunks("a", count: 1))
+        queue.enqueue("b", work: chunks("b", count: 1))
+
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(queue.items.map(\.state) == [.queued, .queued])
+        #expect(await log.events.isEmpty)
+
+        activity.release(.dictation)
+        try await eventually { queue.items.allSatisfy { $0.state == .finished } }
+        #expect(delivered.titles == ["a", "b"])
+    }
+
+    /// Work that transcribes `count` chunks, awaiting the checkpoint and checking for cancellation between them as
+    /// the Finalizer does.
     private func chunks(_ name: String, count: Int) -> Queue.Work {
-        { [log] report in
+        { [log] report, checkpoint in
             await log.record("\(name) start")
             do {
                 for chunk in 1...count {
+                    try await checkpoint()
                     try Task.checkCancellation()
                     try? await Task.sleep(for: .milliseconds(2))
                     await log.record("\(name) chunk \(chunk)")
@@ -131,7 +209,7 @@ import Testing
     }
 
     private func waiting(_ name: String, on gate: Gate) -> Queue.Work {
-        { [log] _ in
+        { [log] _, _ in
             await log.record("\(name) start")
             await gate.wait()
             return Transcript(title: name, language: .auto)

@@ -27,17 +27,20 @@ public final class LiveSessionRunner {
     @ObservationIgnored private var startError: (any Error)?
     @ObservationIgnored private var recorded: Transcript?
     @ObservationIgnored private var ticking: Task<Void, Never>?
+    @ObservationIgnored private let activity: InteractiveActivity?
 
     private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "live-session")
 
     public init(
         host: any LiveSessionHost,
         tickInterval: Duration = .seconds(1),
-        now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }
+        now: @escaping @MainActor () -> ContinuousClock.Instant = { .now },
+        activity: InteractiveActivity? = nil
     ) {
         self.host = host
         self.tickInterval = tickInterval
         self.now = now
+        self.activity = activity
     }
 
     /// Starts recording `sourceApp` and the microphone into `folder`. Does nothing unless idle; on failure `folder` is
@@ -73,6 +76,8 @@ public final class LiveSessionRunner {
             }
         }
         if session.state == .idle { recording = nil }
+        // Only while capturing: a paused session leaves the speech model to the Queue.
+        if case .recording = session.state { activity?.claim(.liveSession) } else { activity?.release(.liveSession) }
         tickWhileRecording()
     }
 
