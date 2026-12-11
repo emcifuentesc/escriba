@@ -30,6 +30,16 @@ struct TranscriptView: View {
         liveSession.transcriptID == transcript.id ? liveSession.state : nil
     }
 
+    /// A Draft left behind by a Live Session that never Finalized, offered Recover or Discard.
+    private var isInterrupted: Bool {
+        live == nil && transcript.stage == .draft && !transcript.libraryTracks.isEmpty
+    }
+
+    /// An interrupted Draft with no Utterances has no duration of its own, so it takes the recorded length.
+    private var duration: TimeInterval {
+        isInterrupted && transcript.utterances.isEmpty ? player?.duration ?? 0 : transcript.duration
+    }
+
     private static let bottomID = "bottom"
 
     var body: some View {
@@ -40,6 +50,7 @@ struct TranscriptView: View {
                     Divider()
                     if transcript.utterances.isEmpty {
                         Text(live != nil ? "Listening. Utterances appear here as people pause."
+                            : isInterrupted ? "Recover to transcribe what was recorded."
                             : transcript.stage == .draft ? "No Utterances were drafted. Finalizing transcribes the whole recording."
                             : "No speech was found in this recording.")
                             .foregroundStyle(.secondary)
@@ -242,12 +253,12 @@ struct TranscriptView: View {
             Text([
                 transcript.createdAt.formatted(date: .abbreviated, time: .shortened),
                 transcript.language.name,
-                Duration.seconds(transcript.duration).formatted(.time(pattern: .minuteSecond)),
+                Duration.seconds(duration).formatted(.time(pattern: .minuteSecond)),
             ].joined(separator: " · "))
             .foregroundStyle(.secondary)
             if transcript.stage == .draft {
                 DraftBadge(live: live)
-                if live == nil, !transcript.libraryTracks.isEmpty {
+                if isInterrupted {
                     recoveryButtons
                 }
             }
