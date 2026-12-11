@@ -11,7 +11,7 @@ struct ExportEngineTests {
     @Test func realTranscriptExportsCuesThatLineUpWithItsWords() async throws {
         let (folder, audio) = try #require(exportEnvironment())
         let transcriber = try await CohereMetalTranscriber(bundle: ModelBundle(folder: folder, origin: .customFolder))
-        let transcript = try await FileTranscription(transcriber: transcriber).run(audio)
+        let transcript = try await FileTranscription(transcriber: transcriber, diarizer: FluidAudioDiarizer()).run(audio)
         let words = transcript.utterances.flatMap(\.words)
         try #require(!words.isEmpty)
 

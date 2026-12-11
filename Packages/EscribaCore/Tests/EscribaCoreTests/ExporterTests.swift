@@ -24,7 +24,7 @@ import Testing
         title: "Interview: Ana & Bo",
         createdAt: Date(timeIntervalSince1970: 1_765_000_000),
         language: .spanish,
-        speakers: [Speaker(id: 1, label: "Ana"), Speaker(id: 2)],
+        speakers: [Speaker(id: 1, label: "Ana", embedding: [0.25, -0.5]), Speaker(id: 2, embedding: [1, 0])],
         utterances: [
             utterance(1, "Hola, ¿qué tal?", from: 3_599.9, step: 0.5),
             utterance(2, "Bien, gracias. <Todo> en orden.", from: 3_602.0, step: 0.4),
