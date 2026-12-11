@@ -17,13 +17,18 @@ import Testing
         """#.utf8))
     }
 
-    @Test func committedManifestIsUnpublishedAndPinsTheSameCohereMetalCommitAsThePackage() throws {
+    @Test func committedManifestIsPublishedAndPinsTheSameCohereMetalCommitAsThePackage() throws {
         let json = try Data(contentsOf: Self.repoRoot.appending(path: "App/Resources/model-manifest.json"))
         let packageSwift = try String(contentsOf: Self.repoRoot.appending(path: "Packages/EscribaCore/Package.swift"), encoding: .utf8)
 
         let manifest = try ModelManifest(json: json)
 
-        #expect(manifest.publication == .unpublished)
+        guard case .published(let pinned) = manifest.publication else {
+            Issue.record("the committed manifest must pin a published Hugging Face revision")
+            return
+        }
+        #expect(pinned.url(for: manifest.files[0]).absoluteString.hasPrefix(
+            "https://huggingface.co/snakebird/cohere-transcribe-2.0-nano-metal-q8q4/resolve/"))
         #expect(Set(manifest.files.map(\.path)) == ["weights.bin", "index.json", "vocab.json", "alignment.json"])
         #expect(packageSwift.contains(#"revision: "\#(manifest.cohereMetalCommit)""#))
     }
