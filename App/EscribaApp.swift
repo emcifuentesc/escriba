@@ -1,5 +1,6 @@
 import AppKit
 import EscribaCore
+import Sparkle
 import SwiftUI
 
 @main
@@ -8,7 +9,7 @@ struct EscribaApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuBarMenu(permissions: appDelegate.permissions)
+            MenuBarMenu(permissions: appDelegate.permissions, updater: appDelegate.updates.updater)
                 .environment(appDelegate.modelState)
                 .environment(appDelegate.library)
                 .environment(appDelegate.dictation)
@@ -54,6 +55,7 @@ struct EscribaApp: App {
 
 private struct MenuBarMenu: View {
     let permissions: PermissionCenter
+    let updater: SPUUpdater
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     @Environment(ModelState.self) private var model
@@ -89,6 +91,7 @@ private struct MenuBarMenu: View {
             NSApp.activate()
         }
         .keyboardShortcut(",")
+        CheckForUpdatesButton(updater: updater)
         Divider()
         Button("Quit Escriba") {
             NSApp.terminate(nil)
@@ -105,6 +108,8 @@ private struct MenuBarMenu: View {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let permissions = PermissionCenter(provider: SystemPermissionProvider())
+    /// Checks the appcast on Sparkle's schedule (SUEnableAutomaticChecks in project.yml) and on "Check for Updates…".
+    let updates = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
     let modelState = ModelState()
     /// One for the whole app, so the speaker models load once for File Transcriptions and Live Sessions.
     let diarizer = FluidAudioDiarizer()
