@@ -93,6 +93,8 @@ ESCRIBA_CAPTURE_TESTS=1 ESCRIBA_MODEL_FOLDER=/path/to/bundle swift test --filter
 
 Choose Start Live Session… from the menu, pick the Source App (apps playing sound are listed first) and the language, and start. Escriba records only that app's sound, plus your microphone, each to its own file in the Library as it goes. A browser is captured as a whole, every tab included. The language is pre-filled from the Active Language and stays fixed for the session. While recording, the menu bar icon turns into a record symbol with the elapsed time. Stop Live Session in the menu Finalizes the recording: your microphone is always Me, and the Source App's voices are diarized into Speakers. A Live Session needs Microphone and System Audio Recording access.
 
+A trial run can start and stop one without clicking: `open -n Escriba.app --args -LibraryStorePath /tmp/escriba-trial/Library.store -StartLiveSession <Source App pid or bundle ID> -StopLiveSessionAfter 60`. Launch it with `open`, not the binary, so macOS checks Escriba's own permissions rather than the terminal's.
+
 ## Correcting Speakers
 
 In a Finalized Transcript, click a Speaker's name to give it a Speaker Label, or open Speakers in the toolbar to label them all and Merge Speakers that diarization split. Right-click an Utterance to Reassign it to another Speaker or to edit its text; an edited Utterance plays from its start, since its word timings no longer match. Corrections are kept in the Library, appear in every Export, and can be undone with ⌘Z. Me can be labeled but never merged with the Source App's Speakers.
