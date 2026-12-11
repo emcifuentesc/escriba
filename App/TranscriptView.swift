@@ -13,8 +13,13 @@ struct TranscriptView: View {
     @State private var editing: EditedUtterance?
     @State private var discarding = false
     /// Whether the newest Utterance is in view, so a live Draft follows new Utterances only while the user hasn't
-    /// scrolled back to read.
-    @State private var isAtBottom = true
+    /// scrolled back to read. A plain reference, not view state: scroll geometry changes while the lazy rows settle,
+    /// and redrawing on each change fed back into layout until AppKit gave up and crashed.
+    @State private var follow = Follow()
+
+    private final class Follow {
+        var isAtBottom = true
+    }
     @Environment(\.undoManager) private var undoManager
 
     private struct EditedUtterance: Identifiable {
@@ -63,11 +68,11 @@ struct TranscriptView: View {
             }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 40
-            } action: { _, atBottom in
-                isAtBottom = atBottom
+            } action: { [follow] _, atBottom in
+                follow.isAtBottom = atBottom
             }
             .onChange(of: transcript.utterances.count) {
-                guard live != nil, isAtBottom else { return }
+                guard live != nil, follow.isAtBottom else { return }
                 withAnimation { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
             }
         }
@@ -242,6 +247,12 @@ struct TranscriptView: View {
         player?.pause()
         if case .available(let url) = source {
             player = TranscriptPlayer(url: url, transcript: transcript)
+            // `-PlayMutedOnOpen YES` at launch plays the selected Transcript without sound, so a trial run can exercise
+            // playback without clicking.
+            if UserDefaults.standard.bool(forKey: "PlayMutedOnOpen") {
+                player?.mute()
+                player?.play(from: 0)
+            }
         } else {
             player = nil
         }
