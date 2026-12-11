@@ -45,7 +45,7 @@ import Testing
 
         let transcript = try await Self.finalize([Self.microphone], diarizer)
 
-        #expect(transcript.speakers == [Speaker(id: 1, label: "Me")])
+        #expect(transcript.speakers == [Speaker(id: 1, role: .me)])
         #expect(transcript.utterances.allSatisfy { $0.speaker == 1 })
     }
 

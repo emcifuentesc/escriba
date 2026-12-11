@@ -79,6 +79,14 @@ ESCRIBA_MODEL_FOLDER=/path/to/bundle ESCRIBA_LIVE_SESSION_CLIP=/path/to/clip.wav
 
 Choose Start Live Session… from the menu, pick the Source App (apps playing sound are listed first) and the language, and start. Escriba records only that app's sound, plus your microphone, each to its own file in the Library as it goes. A browser is captured as a whole, every tab included. The language is pre-filled from the Active Language and stays fixed for the session. While recording, the menu bar icon turns into a record symbol with the elapsed time. Stop Live Session in the menu Finalizes the recording: your microphone is always Me, and the Source App's voices are diarized into Speakers. A Live Session needs Microphone and System Audio Recording access.
 
+## Correcting Speakers
+
+In a Finalized Transcript, click a Speaker's name to give it a Speaker Label, or open Speakers in the toolbar to label them all and Merge Speakers that diarization split. Right-click an Utterance to Reassign it to another Speaker or to edit its text; an edited Utterance plays from its start, since its word timings no longer match. Corrections are kept in the Library, appear in every Export, and can be undone with ⌘Z. Me can be labeled but never merged with the Source App's Speakers.
+
+Re-Finalize, in the same or another language, queues a new pass over the audio. When it finishes, labels follow each voice to its new Speaker, and merges, reassignments and text edits follow their time range. If anything can't be carried over (an edit, after a change of language, or a voice that no longer matches), Escriba lists it and asks before replacing the Transcript.
+
+To try the app without touching your Library, launch it with another store: `open -n Escriba.app --args -LibraryStorePath /tmp/escriba-trial/Library.store`.
+
 ## Dictation
 
 Hold Right Option, speak, and let go: the text is pasted at the cursor of the app you're in, and your clipboard is put back afterwards. To dictate without holding the key, double-tap it, speak, and tap it once more to finish. Change the key in Settings. Dictation needs Microphone and Accessibility access and a loaded model.

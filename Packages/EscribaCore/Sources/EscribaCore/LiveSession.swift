@@ -75,15 +75,21 @@ public struct LiveSessionFinalizer: Sendable {
         folder: URL,
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> Transcript {
-        var tracks: [AudioTrack] = []
-        for track in recorded.libraryTracks {
-            let decoded = try await AudioDecoder.decode(folder.appending(path: track.fileName))
-            tracks.append(AudioTrack(samples: decoded.samples, role: track.role))
-        }
+        let tracks = try await Self.tracks(of: recorded, in: folder)
         let mix = try TrackRecorder(url: folder.appending(path: Library.liveSessionMixFileName))
         mix.append(Self.mix(tracks.map(\.samples)))
         try await mix.finish()
         return try await finalizer.finalize(tracks: tracks, language: recorded.language, prior: recorded, progress: progress)
+    }
+
+    /// A Live Session's tracks read back from `folder`, each with its role, ready to Finalize again.
+    public static func tracks(of transcript: Transcript, in folder: URL) async throws -> [AudioTrack] {
+        var tracks: [AudioTrack] = []
+        for track in transcript.libraryTracks {
+            let decoded = try await AudioDecoder.decode(folder.appending(path: track.fileName))
+            tracks.append(AudioTrack(samples: decoded.samples, role: track.role))
+        }
+        return tracks
     }
 
     /// The tracks summed, as long as the longest. Writing clips anything past full scale.

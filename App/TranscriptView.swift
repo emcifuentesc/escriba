@@ -8,6 +8,17 @@ struct TranscriptView: View {
     /// Nil until resolved, so the badge doesn't flash before the Original File is found.
     @State private var audio: AudioSource?
     @State private var player: TranscriptPlayer?
+    @State private var showsSpeakers = false
+    @State private var editing: EditedUtterance?
+    @Environment(\.undoManager) private var undoManager
+
+    private struct EditedUtterance: Identifiable {
+        let id: Int
+    }
+
+    /// Corrections need settled Speakers. They stay open during a re-Finalize, which carries over whatever the
+    /// Transcript has when it finishes.
+    private var canCorrect: Bool { transcript.stage == .finalized }
 
     var body: some View {
         ScrollView {
@@ -18,14 +29,7 @@ struct TranscriptView: View {
                     Text("No speech was found in this recording.")
                         .foregroundStyle(.secondary)
                 }
-                ForEach(transcript.utterances.indices, id: \.self) { index in
-                    UtteranceRow(
-                        utterance: transcript.utterances[index],
-                        speaker: transcript.speaker(transcript.utterances[index].speaker),
-                        isPlayable: player != nil,
-                        currentWord: player?.currentWord.flatMap { $0.utterance == index ? $0.word : nil }
-                    )
-                }
+                ForEach(transcript.utterances.indices, id: \.self, content: row)
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -39,14 +43,7 @@ struct TranscriptView: View {
             if let player { PlaybackBar(player: player) }
         }
         .navigationTitle(transcript.title)
-        .toolbar {
-            Menu("Export", systemImage: "square.and.arrow.up") {
-                ForEach(ExportFormat.allCases, id: \.self) { format in
-                    Button("\(format.displayName)…") { library.export(transcript, as: format) }
-                }
-            }
-            .help("Export this Transcript to a file")
-        }
+        .toolbar { toolbar }
         .task(id: transcript.id) {
             player?.pause()
             player = nil
@@ -58,6 +55,120 @@ struct TranscriptView: View {
             resolveAudio()
         }
         .onDisappear { player?.pause() }
+        .onChange(of: transcript.utterances) { _, utterances in player?.follow(utterances) }
+        .sheet(item: $editing) { editing in
+            if transcript.utterances.indices.contains(editing.id) {
+                EditTextSheet(utterance: transcript.utterances[editing.id]) { text in
+                    correct("Edit Text") { try $0.editText(utterance: editing.id, text: text) }
+                }
+            }
+        }
+        .alert("Re-Finalize would lose corrections", isPresented: showsLostCorrections, presenting: library.pendingRefinalization) { _ in
+            Button("Cancel", role: .cancel) { library.resolvePendingRefinalization(accept: false) }
+            Button("Re-Finalize Anyway", role: .destructive) { library.resolvePendingRefinalization(accept: true) }
+        } message: { pending in
+            Text(Self.lostCorrectionsMessage(pending.result.lost))
+        }
+    }
+
+    private func row(_ index: Int) -> some View {
+        let utterance = transcript.utterances[index]
+        return UtteranceRow(
+            utterance: utterance,
+            speaker: transcript.speaker(utterance.speaker),
+            isPlayable: player != nil,
+            currentWord: player?.currentWord.flatMap { $0.utterance == index ? $0.word : nil },
+            isEdited: transcript.hasEditedText(utterance: index),
+            canCorrect: canCorrect,
+            rename: rename
+        )
+        .contextMenu {
+            if canCorrect { utteranceMenu(index) }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItemGroup {
+            Button("Speakers", systemImage: "person.2") { showsSpeakers.toggle() }
+                .help("Label and merge this Transcript's Speakers")
+                .disabled(!canCorrect || transcript.speakers.isEmpty)
+                .popover(isPresented: $showsSpeakers, arrowEdge: .bottom) {
+                    SpeakersPanel(transcript: transcript, rename: rename, merge: merge)
+                }
+            Menu(transcript.stage == .draft ? "Finalize" : "Re-Finalize", systemImage: "arrow.trianglehead.2.clockwise") {
+                Button("In \(transcript.language.name)") { refinalize(in: transcript.language) }
+                Menu("In Another Language") {
+                    ForEach(Language.allCases.filter { $0 != transcript.language }, id: \.self) { language in
+                        Button(language.name) { refinalize(in: language) }
+                    }
+                }
+            }
+            .disabled(!canRefinalize)
+            .help(canRefinalize
+                ? "Queue a new pass to find the Speakers and words again, keeping your corrections"
+                : "The audio is missing, so this Transcript can't be Finalized again")
+            Menu("Export", systemImage: "square.and.arrow.up") {
+                ForEach(ExportFormat.allCases, id: \.self) { format in
+                    Button("\(format.displayName)…") { library.export(transcript, as: format) }
+                }
+            }
+            .help("Export this Transcript to a file")
+        }
+    }
+
+    private var showsLostCorrections: Binding<Bool> {
+        Binding(
+            get: { library.pendingRefinalization?.prior.id == transcript.id },
+            set: { if !$0 { library.resolvePendingRefinalization(accept: false) } }
+        )
+    }
+
+    private static func lostCorrectionsMessage(_ lost: [LostCorrection]) -> String {
+        let list = lost.map { "• \($0)" }.joined(separator: "\n")
+        return "These corrections couldn't be matched to the new Speakers and Utterances:\n\n\(list)\n\nCancel keeps the Transcript as it is."
+    }
+
+    private func rename(_ speaker: Speaker.ID, _ label: String) {
+        correct("Rename Speaker") { try $0.rename(speaker: speaker, label: label) }
+    }
+
+    private func merge(_ merged: Speaker.ID, into survivor: Speaker.ID) {
+        correct("Merge Speakers") { try $0.merge(merged, into: survivor) }
+    }
+
+    private var canRefinalize: Bool {
+        if case .available = audio { true } else { false }
+    }
+
+    private func refinalize(in language: Language) {
+        player?.pause()
+        library.refinalize(transcript, language: language, undoManager: undoManager)
+    }
+
+    @ViewBuilder
+    private func utteranceMenu(_ index: Int) -> some View {
+        let current = transcript.utterances[index].speaker
+        Menu("Reassign To") {
+            ForEach(transcript.speakers.filter { $0.id != current }) { speaker in
+                Button(speaker.name) { correct("Reassign") { try $0.reassign(utterance: index, to: speaker.id) } }
+            }
+        }
+        .disabled(transcript.speakers.count < 2)
+        Button("Edit Text…") { editing = EditedUtterance(id: index) }
+    }
+
+    /// Applies a correction to the Transcript and saves it, undoably.
+    private func correct(_ actionName: String, _ change: (inout Transcript) throws -> Void) {
+        var corrected = transcript
+        do {
+            try change(&corrected)
+        } catch {
+            library.failure = "That correction can't be made: \(error)"
+            return
+        }
+        guard corrected != transcript else { return }
+        library.replace(transcript, with: corrected, actionName: actionName, undoManager: undoManager)
     }
 
     private func resolveAudio() {
@@ -153,6 +264,10 @@ private struct UtteranceRow: View {
     let speaker: Speaker?
     let isPlayable: Bool
     let currentWord: Int?
+    let isEdited: Bool
+    let canCorrect: Bool
+    let rename: (Speaker.ID, String) -> Void
+    @State private var renaming = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -162,8 +277,29 @@ private struct UtteranceRow: View {
                 .frame(width: 48, alignment: .trailing)
                 .help(isPlayable ? "Play from here" : "")
             VStack(alignment: .leading, spacing: 2) {
-                if let speaker {
-                    Text(speaker.name).font(.caption.bold()).foregroundStyle(speaker.color)
+                HStack(spacing: 6) {
+                    if let speaker {
+                        Button(speaker.name) { renaming = true }
+                            .buttonStyle(.plain)
+                            .font(.caption.bold())
+                            .foregroundStyle(speaker.color)
+                            .disabled(!canCorrect)
+                            .help(canCorrect ? "Rename this Speaker" : "")
+                            .popover(isPresented: $renaming, arrowEdge: .bottom) {
+                                SpeakerLabelField(speaker: speaker) { label in
+                                    rename(speaker.id, label)
+                                    renaming = false
+                                }
+                                .frame(width: 200)
+                                .padding(12)
+                            }
+                    }
+                    if isEdited {
+                        Text("Edited")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .help("You edited this text, so playback starts at the utterance rather than a word")
+                    }
                 }
                 Text(text).textSelection(.enabled)
             }
@@ -208,8 +344,4 @@ private enum SeekLink {
         guard url.scheme == scheme else { return nil }
         return TimeInterval(url.absoluteString.dropFirst(scheme.count + 1))
     }
-}
-
-private extension Speaker {
-    var color: Color { Color(hue: hue, saturation: 0.7, brightness: 0.8) }
 }

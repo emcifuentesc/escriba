@@ -24,6 +24,17 @@ import Testing
         #expect(await log.events.filter { !$0.contains("chunk") } == ["a start", "a end", "b start", "b end", "c start", "c end"])
     }
 
+    @Test func anItemsOwnDeliveryReplacesTheQueuesForThatItemOnly() async throws {
+        let refinalized = Delivered()
+        queue.enqueue("a", work: chunks("a", count: 1)) { refinalized.titles.append($0.title) }
+        queue.enqueue("b", work: chunks("b", count: 1))
+
+        try await eventually { queue.items.allSatisfy { $0.state == .finished } }
+
+        #expect(refinalized.titles == ["a"])
+        #expect(delivered.titles == ["b"])
+    }
+
     @Test func cancellingAQueuedItemRemovesItAndNeverRunsIt() async throws {
         let gate = Gate()
         queue.enqueue("a", work: waiting("a", on: gate))

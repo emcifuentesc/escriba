@@ -17,6 +17,14 @@ final class LibraryModel {
     var selection: Transcript.ID?
     /// Whether the Library window is open and key. When it isn't, a finished File Transcription posts a notification.
     @ObservationIgnored var isWindowActive = false
+    /// A re-Finalize that would lose corrections, waiting for the user to accept or cancel.
+    private(set) var pendingRefinalization: PendingRefinalization?
+
+    struct PendingRefinalization {
+        let prior: Transcript
+        let result: Refinalization
+        let undoManager: UndoManager?
+    }
 
     @ObservationIgnored private(set) lazy var queue = Queue { [weak self] transcript in try self?.keepFileTranscription(transcript) }
 
@@ -33,7 +41,9 @@ final class LibraryModel {
         self.diarizer = diarizer
         var library: Library?
         do {
-            library = try Library(storeURL: Library.defaultStoreURL)
+            // `-LibraryStorePath <path>` at launch opens another store, so a trial run never touches the real Library.
+            let storeURL = UserDefaults.standard.string(forKey: "LibraryStorePath").map { URL(filePath: $0) }
+            library = try Library(storeURL: storeURL ?? Library.defaultStoreURL)
             let loaded = try library?.transcripts() ?? []
             transcripts = loaded
             Self.log.info("Library opened with \(loaded.count) transcripts")
@@ -99,6 +109,73 @@ final class LibraryModel {
         try library.save(transcript)
         transcripts = try library.transcripts()
         selection = transcript.id
+    }
+
+    /// Queues a Finalize pass over the Transcript's audio, in `language`. When it finishes, the corrections the
+    /// Transcript has by then are carried over; if some can't be, nothing changes until the user accepts losing them.
+    func refinalize(_ transcript: Transcript, language: Language, undoManager: UndoManager?) {
+        guard let library, case .available(let url) = audioSource(for: transcript.id) else {
+            failure = "The audio of \(transcript.title) is missing, so it can't be re-Finalized."
+            return
+        }
+        let folder = library.folder(for: transcript.id)
+        queue.enqueue(transcript.title, work: { [model, diarizer] report in
+            guard let transcriber = try await model.readyTranscriber() else { throw ModelUnavailable() }
+            try await diarizer.prepare { report(.preparing, $0) }
+            report(.decoding, 0)
+            // A Live Session plays its mix but Finalizes from its separate tracks, so Me stays Me.
+            let tracks = transcript.libraryTracks.isEmpty
+                ? [try await AudioDecoder.decode(url)]
+                : try await LiveSessionFinalizer.tracks(of: transcript, in: folder)
+            return try await Finalizer(transcriber: transcriber, diarizer: diarizer)
+                .finalize(tracks: tracks, language: language, prior: transcript) { report(.finalizing, $0) }
+        }, deliver: { [weak self] fresh in
+            self?.carryCorrections(to: fresh, undoManager: undoManager)
+        })
+        windowRequests += 1
+    }
+
+    private func carryCorrections(to fresh: Transcript, undoManager: UndoManager?) {
+        guard let current = transcripts.first(where: { $0.id == fresh.id }) else { return }
+        let result = Refinalization(carryingOver: current, to: fresh)
+        Self.log.info("Re-Finalized a Transcript: \(result.transcript.speakers.count) speakers, \(result.lost.count) corrections lost")
+        if result.lost.isEmpty {
+            replace(current, with: result.transcript, actionName: "Re-Finalize", undoManager: undoManager)
+        } else {
+            selection = current.id
+            pendingRefinalization = PendingRefinalization(prior: current, result: result, undoManager: undoManager)
+        }
+    }
+
+    /// Keeps the re-Finalized Transcript despite the corrections it loses, or drops it when `accept` is false.
+    func resolvePendingRefinalization(accept: Bool) {
+        guard let pending = pendingRefinalization else { return }
+        pendingRefinalization = nil
+        guard accept else { return }
+        guard transcripts.first(where: { $0.id == pending.prior.id }) == pending.prior else {
+            failure = "\(pending.prior.title) changed while Escriba was asking, so it was left as it is. Re-Finalize it again."
+            return
+        }
+        replace(pending.prior, with: pending.result.transcript, actionName: "Re-Finalize", undoManager: pending.undoManager)
+    }
+
+    /// Saves a corrected Transcript in place of `old`, undoably.
+    func replace(_ old: Transcript, with new: Transcript, actionName: String, undoManager: UndoManager?) {
+        guard let library else { return }
+        do {
+            try library.save(new)
+            transcripts = try library.transcripts()
+        } catch {
+            Self.log.error("Saving a corrected Transcript failed: \(error, privacy: .public)")
+            failure = "Escriba couldn't save the change to \(old.title): \(error.localizedDescription)"
+            return
+        }
+        undoManager?.registerUndo(withTarget: self) { model in
+            MainActor.assumeIsolated {
+                model.replace(new, with: old, actionName: actionName, undoManager: undoManager)
+            }
+        }
+        undoManager?.setActionName(actionName)
     }
 
     func delete(_ id: Transcript.ID) {

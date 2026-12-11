@@ -12,7 +12,7 @@ final class TranscriptPlayer {
     private(set) var currentWord: WordPosition?
 
     @ObservationIgnored private let player: AVPlayer
-    @ObservationIgnored private let timeline: WordTimeline
+    @ObservationIgnored private var timeline: WordTimeline
     @ObservationIgnored private var timeObserver: Any?
 
     init(url: URL, transcript: Transcript) {
@@ -47,6 +47,12 @@ final class TranscriptPlayer {
     }
 
     func pause() { player.pause() }
+
+    /// Corrections change which words have times, so the highlight follows the corrected Utterances.
+    func follow(_ utterances: [Utterance]) {
+        timeline = WordTimeline(utterances)
+        tick(currentTime)
+    }
 
     /// The periodic observer also fires when playback starts, stops or jumps.
     private func tick(_ seconds: TimeInterval) {
