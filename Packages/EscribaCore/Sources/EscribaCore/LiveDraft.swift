@@ -247,7 +247,7 @@ struct TrackCutter {
     mutating func handle(_ frame: [Float], probability: Float, timed: Bool) -> Spoken? {
         let loudness = (frame.reduce(0) { $0 + $1 * $1 } / Float(frame.count)).squareRoot()
         let boundary = segmenter.handle(.init(probability: probability, loudness: loudness, sampleCount: frame.count))
-        let spoken = boundary.map { spoken($0, timed: timed) }
+        let spoken = boundary.map { cut($0, timed: timed) }
         let unreachable = segmenter.earliestRetained - audioStart
         if unreachable > 0 {
             audio.removeFirst(unreachable)
@@ -257,14 +257,14 @@ struct TrackCutter {
     }
 
     mutating func pause(resumingAt resume: Int) -> Spoken? {
-        let spoken = segmenter.pause(resumingAt: resume).map { spoken($0, timed: false) }
+        let spoken = segmenter.pause(resumingAt: resume).map { cut($0, timed: false) }
         audio = []
         audioStart = resume
         latestArrival = nil
         return spoken
     }
 
-    private func spoken(_ boundary: UtteranceSegmenter.Boundary, timed: Bool) -> Spoken {
+    private func cut(_ boundary: UtteranceSegmenter.Boundary, timed: Bool) -> Spoken {
         let ended = latestArrival.flatMap { latest in
             timed ? latest.at - .seconds(Double(latest.end - boundary.speechEnd) / AudioTrack.sampleRate) : nil
         }
