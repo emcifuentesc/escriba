@@ -47,6 +47,7 @@ struct EscribaApp: App {
             SettingsView(permissions: appDelegate.permissions, updater: appDelegate.updates.updater)
                 .environment(appDelegate.settingsNavigation)
                 .environment(appDelegate.modelState)
+                .environment(appDelegate.library)
                 .environment(appDelegate.dictation)
                 .environment(appDelegate.language)
                 .environment(appDelegate.liveSession)

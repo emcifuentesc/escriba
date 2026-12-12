@@ -126,9 +126,14 @@ final class LibraryModel {
         }
     }
 
-    /// Keeps a Live Session's Transcript, replacing an earlier version with the same id, and selects it.
+    /// The people the user has labeled across the Library.
+    var knownVoices: [KnownVoice] { KnownVoice.all(in: transcripts) }
+
+    /// Keeps a Transcript, with Speaker Labels suggested for the Known Voices it has, replacing an earlier version
+    /// with the same id, and selects it.
     func keep(_ transcript: Transcript) throws {
         guard let library else { return }
+        let transcript = transcript.suggestingLabels(from: knownVoices)
         try library.save(transcript)
         transcripts = try library.transcripts()
         selection = transcript.id
@@ -185,7 +190,8 @@ final class LibraryModel {
 
     private func carryCorrections(to fresh: Transcript, undoManager: UndoManager?) {
         guard let current = transcripts.first(where: { $0.id == fresh.id }) else { return }
-        let result = Refinalization(carryingOver: current, to: fresh)
+        let carried = Refinalization(carryingOver: current, to: fresh)
+        let result = Refinalization(transcript: carried.transcript.suggestingLabels(from: knownVoices), lost: carried.lost)
         Self.log.info("Re-Finalized a Transcript: \(result.transcript.speakers.count) speakers, \(result.lost.count) corrections lost")
         if result.lost.isEmpty {
             replace(current, with: result.transcript, actionName: "Re-Finalize", undoManager: undoManager)
@@ -224,6 +230,18 @@ final class LibraryModel {
             }
         }
         undoManager?.setActionName(actionName)
+    }
+
+    /// Forgets these Known Voices: their Speakers keep their labels, but Escriba stops suggesting them.
+    func forgetVoices(_ labels: Set<String>) {
+        guard let library else { return }
+        do {
+            try library.forgetVoices(labels)
+            transcripts = try library.transcripts()
+        } catch {
+            Self.log.error("Forgetting voices failed: \(error, privacy: .public)")
+            failure = "Escriba couldn't forget those voices: \(error.localizedDescription)"
+        }
     }
 
     func rename(_ id: Transcript.ID, to title: String) {

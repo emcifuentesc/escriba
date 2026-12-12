@@ -147,7 +147,8 @@ struct TranscriptView: View {
             currentWord: player?.currentWord.flatMap { $0.utterance == index ? $0.word : nil },
             isEdited: transcript.hasEditedText(utterance: index),
             canCorrect: canCorrect,
-            rename: rename
+            rename: rename,
+            resolveSuggestion: resolveSuggestion
         )
         .contextMenu {
             if canCorrect { utteranceMenu(index) }
@@ -161,7 +162,7 @@ struct TranscriptView: View {
                 .help("Label and merge this Transcript's Speakers")
                 .disabled(!canCorrect || transcript.speakers.isEmpty)
                 .popover(isPresented: $showsSpeakers, arrowEdge: .bottom) {
-                    SpeakersPanel(transcript: transcript, rename: rename, merge: merge)
+                    SpeakersPanel(transcript: transcript, rename: rename, merge: merge, resolveSuggestion: resolveSuggestion)
                 }
             Menu(transcript.stage == .draft ? "Finalize" : "Re-Finalize", systemImage: "arrow.trianglehead.2.clockwise") {
                 Button("In \(transcript.language.name)") { refinalize(in: transcript.language) }
@@ -222,6 +223,14 @@ struct TranscriptView: View {
 
     private func rename(_ speaker: Speaker.ID, _ label: String) {
         correct("Rename Speaker") { try $0.rename(speaker: speaker, label: label) }
+    }
+
+    private func resolveSuggestion(_ speaker: Speaker.ID, accept: Bool) {
+        if accept {
+            correct("Accept Suggested Label") { try $0.acceptSuggestedLabel(speaker: speaker) }
+        } else {
+            correct("Reject Suggested Label") { try $0.rejectSuggestedLabel(speaker: speaker) }
+        }
     }
 
     private func merge(_ merged: Speaker.ID, into survivor: Speaker.ID) {
@@ -434,6 +443,7 @@ private struct UtteranceRow: View {
     let isEdited: Bool
     let canCorrect: Bool
     let rename: (Speaker.ID, String) -> Void
+    let resolveSuggestion: (Speaker.ID, _ accept: Bool) -> Void
     @State private var renaming = false
 
     var body: some View {
@@ -460,6 +470,9 @@ private struct UtteranceRow: View {
                                 .frame(width: 200)
                                 .padding(12)
                             }
+                        if speaker.isLabelSuggested, canCorrect {
+                            SuggestedLabelButtons(speaker: speaker) { resolveSuggestion(speaker.id, $0) }
+                        }
                     }
                     if isEdited {
                         Text("Edited")

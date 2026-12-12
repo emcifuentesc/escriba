@@ -26,6 +26,7 @@ struct SpeakersPanel: View {
     let transcript: Transcript
     let rename: (Speaker.ID, String) -> Void
     let merge: (Speaker.ID, Speaker.ID) -> Void
+    let resolveSuggestion: (Speaker.ID, _ accept: Bool) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -35,6 +36,9 @@ struct SpeakersPanel: View {
                     Circle().fill(speaker.color).frame(width: 10, height: 10)
                     SpeakerLabelField(speaker: speaker) { rename(speaker.id, $0) }
                         .frame(width: 160)
+                    if speaker.isLabelSuggested {
+                        SuggestedLabelButtons(speaker: speaker) { resolveSuggestion(speaker.id, $0) }
+                    }
                     Text(utteranceCount(speaker))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -51,7 +55,7 @@ struct SpeakersPanel: View {
                         : "Move all of \(speaker.name)'s Utterances to another Speaker, who keeps their label")
                 }
             }
-            Text("Press Return to save a label. Leave it empty for the generic name.")
+            Text("Press Return to save a label. Leave it empty for the generic name. A label makes the voice known, so later Transcripts suggest it.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -67,6 +71,27 @@ struct SpeakersPanel: View {
     private func utteranceCount(_ speaker: Speaker) -> String {
         let count = transcript.utterances.count { $0.speaker == speaker.id }
         return count == 1 ? "1 utterance" : "\(count) utterances"
+    }
+}
+
+/// Accepts or rejects a Speaker Label suggested because the voice sounds like a Known Voice.
+struct SuggestedLabelButtons: View {
+    let speaker: Speaker
+    let resolve: (_ accept: Bool) -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("Suggested")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Button("Accept", systemImage: "checkmark.circle") { resolve(true) }
+                .help("Keep \u{201C}\(speaker.name)\u{201D}: this voice sounds like \(speaker.name) in other Transcripts")
+            Button("Reject", systemImage: "xmark.circle") { resolve(false) }
+                .help("This isn't \(speaker.name). Escriba won't suggest \(speaker.name) for this Speaker again")
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .fixedSize()
     }
 }
 

@@ -71,6 +71,10 @@ A user correction that combines two **Speakers** diarization wrongly split into 
 **Reassign**:
 A user correction that moves one **Utterance** to a different **Speaker**.
 
+**Known Voice**:
+A person the user has labeled, recognized by the voices of the **Speakers** carrying their **Speaker Label** across the **Library**. Escriba suggests that label for a new **Speaker** who sounds like them; the user accepts, changes or rejects the suggestion. Forgetting a Known Voice keeps the labels already given.
+_Avoid_: Voice profile, enrollment
+
 **Me**:
 The **Speaker** for the microphone track of a **Live Session**. It is labeled automatically and never inferred by diarization.
 
@@ -112,7 +116,7 @@ _Avoid_: Jobs, batch
 - A **Live Session** produces a **Draft Transcript** until it stops, then is **Finalized**
 - **Speaker Labels** can only be assigned after **Finalize**, because **Speakers** in a **Draft Transcript** are temporary
 - After **Finalize**, the user may edit an **Utterance**'s text, **Reassign** it, or **Merge Speakers**. Re-running **Finalize** on an edited **Transcript** must not silently discard those corrections
-- In v1, **Speakers** are not recognized across **Transcripts** (each one starts with new generic Speakers)
+- **Speakers** are recognized across **Transcripts** only by suggestion: after **Finalize**, a **Speaker** who sounds like a **Known Voice** gets its **Speaker Label** as a suggestion. **Me** is never matched, and no two **Speakers** of one **Transcript** get the same suggestion
 
 ## Example dialogue
 
@@ -125,5 +129,5 @@ _Avoid_: Jobs, batch
 
 ## Flagged ambiguities
 
-- "identify voices" could mean me-vs-them, speakers within one Transcript, or recognizing people across meetings. Resolved: v1 does the first two; recognizing people across meetings is deferred.
+- "identify voices" could mean me-vs-them, speakers within one Transcript, or recognizing people across meetings. Resolved: all three; recognizing people across meetings suggests a **Speaker Label** from a **Known Voice** and never applies one silently.
 - "text to speech" in the original brief meant speech-to-text **Dictation**. Resolved: TTS is out of scope.
