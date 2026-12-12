@@ -16,19 +16,20 @@ struct ShortcutField: View {
 
     @Environment(DictationFeature.self) private var dictation
     @Environment(LanguageFeature.self) private var language
-    @State private var recording: Recording?
+    /// The key event monitor while recording.
+    @State private var monitor: Any?
     @State private var rejection: ShortcutRejection?
 
     var body: some View {
         LabeledContent(label) {
             VStack(alignment: .trailing, spacing: 4) {
                 HStack(spacing: 4) {
-                    Button(recording == nil ? title : "Press a shortcut…") {
-                        recording == nil ? startRecording() : stopRecording()
+                    Button(monitor == nil ? title : "Press a shortcut…") {
+                        monitor == nil ? startRecording() : stopRecording()
                     }
                     .frame(minWidth: 120)
                     .accessibilityHint("Click, then press the new shortcut. Escape cancels.")
-                    if !isDefault, recording == nil {
+                    if !isDefault, monitor == nil {
                         Button("Reset to default", systemImage: "xmark.circle.fill") {
                             rejection = nil
                             onReset()
@@ -48,6 +49,8 @@ struct ShortcutField: View {
             }
         }
         .onDisappear(perform: stopRecording)
+        // Key events only arrive while Settings is the key window, and the global shortcuts stay off until it stops.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in stopRecording() }
     }
 
     private func startRecording() {
@@ -56,7 +59,7 @@ struct ShortcutField: View {
         dictation.isRecordingShortcut = true
         language.isRecordingShortcut = true
         var recorder = ShortcutRecorder(allowsModifierKey: allowsModifierKey, taken: taken)
-        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { event in
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { event in
             switch recorder.handle(KeyEvent(event)) {
             case .recorded(let shortcut):
                 onRecord(shortcut)
@@ -70,19 +73,14 @@ struct ShortcutField: View {
             }
             return nil
         }
-        recording = Recording(monitor: monitor)
     }
 
     private func stopRecording() {
-        guard let recording else { return }
-        recording.monitor.map(NSEvent.removeMonitor)
-        self.recording = nil
+        guard let monitor else { return }
+        NSEvent.removeMonitor(monitor)
+        self.monitor = nil
         dictation.isRecordingShortcut = false
         language.isRecordingShortcut = false
-    }
-
-    private struct Recording {
-        let monitor: Any?
     }
 }
 
