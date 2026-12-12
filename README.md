@@ -2,7 +2,7 @@
 
 **Private, on-device transcription for your Mac.** Escriba transcribes recordings and live meetings with speaker labels, and dictates into any app, using Cohere Transcribe on Apple Silicon. Your audio never leaves your Mac.
 
-<!-- Screenshot: docs/images/escriba.png (a Transcript with Speakers and the playback bar) -->
+<img src="docs/images/escriba.png" alt="Escriba's Library window showing a meeting Transcript with two labeled Speakers, Ana and Daniel, and a playback bar" width="900">
 
 - **Transcribe files.** Drop in a meeting recording, voice memo or video (mp4, mov, m4a, mp3, wav, and more) and get a Transcript with timestamps and Speakers.
 - **Transcribe meetings live.** Record one app's audio, such as Zoom, Meet in your browser, or Teams, plus your microphone. A Draft Transcript fills in as people talk, and when you stop, Escriba tells the voices apart.
