@@ -42,9 +42,11 @@ public struct KnownVoice: Sendable, Equatable, Identifiable {
             .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
 
-    /// The largest cosine distance at which a Speaker is taken for a Known Voice. Chosen on the golden-audio
-    /// fixtures (`KnownVoiceThresholdTests`): see that suite for the measured distances.
-    public static let threshold: Float = 0.5
+    /// The largest cosine distance at which a Speaker is taken for a Known Voice. On the golden-audio fixtures
+    /// (`KnownVoiceThresholdTests`) the same voice in two recordings measured 0.04 and 0.11, and the closest two
+    /// different voices 0.36, so this sits between them with room on both sides. Those are synthetic voices, steadier
+    /// than people on different microphones, so revisit it against real recordings.
+    public static let threshold: Float = 0.25
 }
 
 extension Transcript {
