@@ -54,6 +54,13 @@ public enum Exporter {
         }
     }
 
+    /// The file name an Export suggests, the title with its extension. Path separators would make it a folder, so
+    /// they become dashes.
+    public static func fileName(for transcript: Transcript, format: ExportFormat) -> String {
+        let name = transcript.title.replacing(/[\/:]/, with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
+        return "\(name.isEmpty ? "Transcript" : name).\(format.fileExtension)"
+    }
+
     private static func markdown(_ transcript: Transcript) -> String {
         let paragraphs = transcript.utterances.map { utterance in
             "**\(speakerName(utterance, in: transcript))** [\(clock(utterance.start))]\n\(utterance.text)"
