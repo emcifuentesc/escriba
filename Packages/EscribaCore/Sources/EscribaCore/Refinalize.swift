@@ -5,6 +5,11 @@ public struct Refinalization: Sendable, Equatable {
     public let transcript: Transcript
     /// When not empty, the user must accept losing these before `transcript` replaces the prior one.
     public let lost: [LostCorrection]
+
+    public init(transcript: Transcript, lost: [LostCorrection]) {
+        self.transcript = transcript
+        self.lost = lost
+    }
 }
 
 /// A correction of the prior Transcript that has no safe place in the re-Finalized one.
@@ -58,10 +63,9 @@ enum CarryOver {
         let counterparts = matchSpeakers(prior, in: &result, lost: &lost)
 
         for speaker in prior.speakers {
-            guard let label = speaker.label else { continue }
             if let counterpart = counterparts[speaker.id] {
-                try! result.rename(speaker: counterpart, label: label)
-            } else {
+                result.carryLabel(of: speaker, to: counterpart)
+            } else if let label = speaker.label, !speaker.isLabelSuggested {
                 lost.append(.label(label))
             }
         }

@@ -58,6 +58,18 @@ public final class Library {
         return title
     }
 
+    /// Forgets the Known Voices with these labels in every Transcript (`Transcript.forgetVoices`). Forgetting again
+    /// changes nothing.
+    public func forgetVoices(_ labels: Set<String>) throws {
+        for record in try context.fetch(FetchDescriptor<TranscriptRecord>()) {
+            let transcript = try record.transcript()
+            var forgotten = transcript
+            forgotten.forgetVoices(labels)
+            if forgotten != transcript { try record.update(from: forgotten) }
+        }
+        try context.save()
+    }
+
     /// Removes the Transcript and the Live Session audio kept for it in the Library. An Original File is never touched.
     /// Deleting again, or after the audio folder is already gone, succeeds.
     public func delete(_ id: Transcript.ID) throws {

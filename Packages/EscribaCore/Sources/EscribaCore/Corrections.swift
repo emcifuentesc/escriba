@@ -49,12 +49,41 @@ public struct Corrections: Sendable, Equatable, Codable {
 }
 
 extension Transcript {
-    /// Sets the **Speaker Label**. A blank label clears it, so the Speaker goes back to its generic name.
+    /// Sets the **Speaker Label**. A blank label clears it, so the Speaker goes back to its generic name. The label is
+    /// the user's own from now on, so the voice becomes a Known Voice again if it was forgotten; changing or clearing
+    /// a suggested label rejects the suggestion.
     public mutating func rename(speaker id: Speaker.ID, label: String) throws(CorrectionError) {
+        let index = try speakerIndex(id)
+        let label = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let new = label.isEmpty ? nil : label
+        if speakers[index].isLabelSuggested, let suggested = speakers[index].label, suggested != new {
+            speakers[index].rejectedLabels.append(suggested)
+        }
+        speakers[index].label = new
+        speakers[index].isLabelSuggested = false
+        speakers[index].isVoiceForgotten = false
+    }
+
+    /// Keeps a suggested Speaker Label as the user's own. A Speaker without a suggestion is left as it is.
+    public mutating func acceptSuggestedLabel(speaker id: Speaker.ID) throws(CorrectionError) {
+        let index = try speakerIndex(id)
+        speakers[index].isLabelSuggested = false
+    }
+
+    /// Clears a suggested Speaker Label and never suggests it for this Speaker again. A Speaker without a suggestion
+    /// is left as it is.
+    public mutating func rejectSuggestedLabel(speaker id: Speaker.ID) throws(CorrectionError) {
+        let index = try speakerIndex(id)
+        guard speakers[index].isLabelSuggested, let suggested = speakers[index].label else { return }
+        speakers[index].rejectedLabels.append(suggested)
+        speakers[index].label = nil
+        speakers[index].isLabelSuggested = false
+    }
+
+    private func speakerIndex(_ id: Speaker.ID) throws(CorrectionError) -> Int {
         try requireFinalized()
         guard let index = speakers.firstIndex(where: { $0.id == id }) else { throw .unknownSpeaker(id) }
-        let label = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        speakers[index].label = label.isEmpty ? nil : label
+        return index
     }
 
     /// **Merge Speakers**: every Utterance of `merged` moves to `survivor`, which keeps its own label and embedding.

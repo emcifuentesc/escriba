@@ -72,18 +72,36 @@ public struct Transcript: Sendable, Equatable, Identifiable, Codable {
 public struct Speaker: Sendable, Equatable, Identifiable, Codable {
     /// 1-based, as shown in the generic name.
     public let id: Int
-    /// The **Speaker Label** the user gave this Speaker, if any.
+    /// The **Speaker Label** the user gave this Speaker, or one suggested from a **Known Voice** (`isLabelSuggested`).
     public internal(set) var label: String?
-    /// The voice embedding diarization measured for this Speaker, kept for recognizing them across Transcripts later
-    /// and for finding them again on re-Finalize. Nil when diarization heard no voice.
+    /// Whether `label` was suggested because the voice sounds like a Known Voice, and the user hasn't accepted it yet.
+    public internal(set) var isLabelSuggested: Bool
+    /// Suggested labels the user rejected for this Speaker, so they aren't suggested again.
+    public internal(set) var rejectedLabels: [String]
+    /// Whether the user forgot this Speaker's voice, so its label no longer makes it a Known Voice. Labeling the
+    /// Speaker again makes it known again.
+    public internal(set) var isVoiceForgotten: Bool
+    /// The voice embedding diarization measured for this Speaker, kept for recognizing them across Transcripts and for
+    /// finding them again on re-Finalize. Nil when diarization heard no voice.
     public let embedding: [Float]?
     /// `.me` for **Me**, the Speaker of a Live Session's microphone track, which diarization never finds. A Speaker
     /// Label renames Me without making it any less Me.
     public let role: AudioTrack.Role
 
-    public init(id: Int, label: String? = nil, embedding: [Float]? = nil, role: AudioTrack.Role = .diarized) {
+    public init(
+        id: Int,
+        label: String? = nil,
+        isLabelSuggested: Bool = false,
+        rejectedLabels: [String] = [],
+        isVoiceForgotten: Bool = false,
+        embedding: [Float]? = nil,
+        role: AudioTrack.Role = .diarized
+    ) {
         self.id = id
         self.label = label
+        self.isLabelSuggested = label != nil && isLabelSuggested
+        self.rejectedLabels = rejectedLabels
+        self.isVoiceForgotten = isVoiceForgotten
         self.embedding = embedding
         self.role = role
     }
@@ -93,16 +111,32 @@ public struct Speaker: Sendable, Equatable, Identifiable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, embedding, role
+        case id, label, isLabelSuggested, rejectedLabels, isVoiceForgotten, embedding, role
     }
 
     /// Speakers stored before roles existed are diarized; `Library` turns the old "Me" label back into the role.
+    /// Speakers stored before Known Voices have user labels, nothing rejected and nothing forgotten.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(Int.self, forKey: .id)
         label = try container.decodeIfPresent(String.self, forKey: .label)
+        isLabelSuggested = try container.decodeIfPresent(Bool.self, forKey: .isLabelSuggested) ?? false
+        rejectedLabels = try container.decodeIfPresent([String].self, forKey: .rejectedLabels) ?? []
+        isVoiceForgotten = try container.decodeIfPresent(Bool.self, forKey: .isVoiceForgotten) ?? false
         embedding = try container.decodeIfPresent([Float].self, forKey: .embedding)
         role = try container.decodeIfPresent(AudioTrack.Role.self, forKey: .role) ?? .diarized
+    }
+
+    /// The Known Voice state is written only when set, so a Speaker without it reads as before in the JSON Export.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encodeIfPresent(label, forKey: .label)
+        if isLabelSuggested { try container.encode(true, forKey: .isLabelSuggested) }
+        if !rejectedLabels.isEmpty { try container.encode(rejectedLabels, forKey: .rejectedLabels) }
+        if isVoiceForgotten { try container.encode(true, forKey: .isVoiceForgotten) }
+        try container.encodeIfPresent(embedding, forKey: .embedding)
+        try container.encode(role, forKey: .role)
     }
 }
 
