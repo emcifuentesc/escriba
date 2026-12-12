@@ -21,7 +21,10 @@ public final class DictationRunner {
     /// Holds shorter than this are treated as an accidental tap and not transcribed.
     static let minimumSamples = 4_000
 
-    public private(set) var controller = DictationController()
+    /// Not observed: every keystroke on the Mac reaches it, and nothing should redraw for those.
+    @ObservationIgnored public private(set) var controller = DictationController()
+    /// Changes only when Dictation starts listening, starts transcribing, or ends, so the menu bar redraws only then.
+    public private(set) var phase = DictationPhase.idle
     /// From releasing the hotkey to handing text to the inserter, for the most recent Dictation.
     public private(set) var lastLatency: Duration?
     public private(set) var history = DictationHistory()
@@ -71,6 +74,7 @@ public final class DictationRunner {
         for effect in effects {
             perform(effect)
         }
+        if controller.state.phase != phase { phase = controller.state.phase }
         // From the first press until the text is inserted or dropped, the Queue stays off the speech model.
         if controller.state == .idle { activity?.release(.dictation) } else { activity?.claim(.dictation) }
     }

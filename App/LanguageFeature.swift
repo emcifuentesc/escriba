@@ -75,12 +75,24 @@ extension Language {
     }
 }
 
+/// The menu bar icon swaps while **Dictation** listens and transcribes. Only static symbols, swapped when the phase
+/// changes: anything that updates itself in a menu bar label relays out the status item forever (#57).
 struct MenuBarLabel: View {
     @Environment(LanguageFeature.self) private var language
+    @Environment(DictationFeature.self) private var dictation
 
     var body: some View {
         HStack {
-            Image(systemName: "waveform")
+            switch dictation.phase {
+            case .idle:
+                Image(systemName: "waveform")
+            case .listening:
+                Image(systemName: "mic.fill")
+                    .accessibilityLabel("Dictation is listening")
+            case .transcribing:
+                Image(systemName: "ellipsis.circle")
+                    .accessibilityLabel("Dictation is transcribing")
+            }
             Text(language.active.language.code)
         }
     }

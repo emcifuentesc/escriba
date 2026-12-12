@@ -19,6 +19,7 @@ struct EscribaApp: App {
         } label: {
             LiveSessionMenuBarLabel()
                 .environment(appDelegate.language)
+                .environment(appDelegate.dictation)
                 .environment(appDelegate.liveSession)
                 .modifier(LibraryWindowOpener(library: appDelegate.library))
                 .modifier(SettingsOpenerAtLaunch())

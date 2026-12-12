@@ -34,6 +34,8 @@ final class DictationFeature {
     @ObservationIgnored private let sounds: SystemDictationSounds
     @ObservationIgnored private let simulated: SimulatedCapture?
 
+    var phase: DictationPhase { runner.phase }
+
     /// The latest inserted Dictations, newest first.
     var history: [String] { runner.history.entries }
 

@@ -1,5 +1,7 @@
 import AppKit
 import AVFoundation
+import Observation
+import Synchronization
 import Testing
 @testable import EscribaCore
 
@@ -125,6 +127,49 @@ struct DictationRunnerTests {
 
         #expect(!indicator.isVisible)
         #expect(runner.controller.state == .idle)
+    }
+
+    @Test func phaseGoesFromListeningToTranscribingToIdle() async {
+        let runner = runner()
+        capture.recording = Array(repeating: 0.1, count: 16_000)
+        #expect(runner.phase == .idle)
+
+        runner.handle(.hotkeyDown)
+        #expect(runner.phase == .listening)
+        clock.advance(.seconds(1))
+        runner.handle(.hotkeyUp)
+        #expect(runner.phase == .transcribing)
+        await runner.waitForTranscription()
+        #expect(runner.phase == .idle)
+    }
+
+    @Test func aDoubleTapListensThroughTheGapBetweenTaps() {
+        let runner = runner()
+
+        runner.handle(.hotkeyDown)
+        clock.advance(.milliseconds(100))
+        runner.handle(.hotkeyUp)
+        #expect(runner.phase == .listening)
+        clock.advance(.milliseconds(100))
+        runner.handle(.hotkeyDown)
+        #expect(runner.phase == .listening)
+    }
+
+    /// The menu bar label observes the phase; typing anywhere on the Mac must not redraw it.
+    @Test func otherKeysChangeNothingObserved() {
+        let runner = runner()
+        let changed = Mutex(false)
+        withObservationTracking {
+            _ = runner.phase
+        } onChange: {
+            changed.withLock { $0 = true }
+        }
+
+        runner.handle(.otherKeyDown)
+        runner.handle(.hotkeyUp)
+        runner.handle(.otherKeyDown)
+
+        #expect(!changed.withLock { $0 })
     }
 
     @Test func theStartSoundPlaysBeforeTheMicrophoneOpensAndTheStopSoundAfterItCloses() async {

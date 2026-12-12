@@ -24,6 +24,23 @@ public enum DictationState: Equatable, Sendable {
     case transcribing
 }
 
+/// What the menu bar shows of **Dictation**: whether it is listening or turning speech into text.
+public enum DictationPhase: Equatable, Sendable {
+    case idle
+    case listening
+    case transcribing
+}
+
+extension DictationState {
+    public var phase: DictationPhase {
+        switch self {
+        case .idle: .idle
+        case .holding, .tapped, .locked: .listening
+        case .transcribing: .transcribing
+        }
+    }
+}
+
 public enum DictationIndicatorStyle: Equatable, Sendable {
     case holding
     case locked
