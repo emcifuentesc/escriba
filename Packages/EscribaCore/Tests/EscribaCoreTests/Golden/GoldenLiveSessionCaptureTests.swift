@@ -319,6 +319,8 @@ private final class FakeLiveSessionHost: LiveSessionHost {
 
     func showSilenceWarning(until: Date) { calls.append("warning") }
     func hideSilenceWarning() { calls.append("hide") }
+    func showMicrophoneWarning() { calls.append("microphone") }
+    func hideMicrophoneWarning() { calls.append("microphone back") }
 
     func keepDraft(_ draft: Transcript, latency: Duration?) {
         drafts.append((draft, latency))

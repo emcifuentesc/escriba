@@ -77,6 +77,13 @@ enum CAF {
         return data
     }()
 
+    /// Missing, or no longer than the header `TrackFileWriter` starts every track with. AVFoundation won't open a CAF
+    /// with no samples.
+    static func holdsNoSamples(_ url: URL) -> Bool {
+        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return true }
+        return size <= header.count
+    }
+
     static func pcm(_ samples: ArraySlice<Float>) -> Data {
         var data = Data(count: samples.count * 2)
         data.withUnsafeMutableBytes { bytes in

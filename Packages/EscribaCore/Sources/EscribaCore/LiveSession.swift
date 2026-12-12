@@ -83,6 +83,13 @@ public final class LiveSessionRecording {
         try startSources()
     }
 
+    /// Whether the microphone has sent no audio for `MicrophoneStream.stallAfter` while recording.
+    public var microphoneIsStalled: Bool { microphone.isStalled }
+
+    public func restartMicrophone() {
+        microphone.restart(because: "it sent no audio")
+    }
+
     /// The RMS of each track since the previous call.
     public func levels() -> TrackLevels {
         TrackLevels(microphone: microphoneLevel.take(), sourceApp: sourceAppLevel.take())
@@ -107,7 +114,8 @@ public final class LiveSessionRecording {
             sourceAppFeed?.append(samples)
         }
         do {
-            try microphone.start { samples in
+            // What the Source App recorded during the gap is silence on the microphone, so the tracks stay in step.
+            try microphone.start(onRestart: { TrackRecorder.alignEnds([microphoneRecorder, sourceAppRecorder]) }) { samples in
                 microphoneLevel.add(samples)
                 microphoneRecorder.append(samples)
                 microphoneFeed?.append(samples)
@@ -170,12 +178,14 @@ public struct LiveSessionFinalizer: Sendable {
         return try await finalizer.finalize(tracks: tracks, language: recorded.language, prior: recorded, progress: progress)
     }
 
-    /// A Live Session's tracks read back from `folder`, each with its role, ready to Finalize again.
+    /// A Live Session's tracks read back from `folder`, each with its role, ready to Finalize again. A track that
+    /// recorded nothing, such as a microphone that delivered no audio, is empty rather than an error.
     public static func tracks(of transcript: Transcript, in folder: URL) async throws -> [AudioTrack] {
         var tracks: [AudioTrack] = []
         for track in transcript.libraryTracks {
-            let decoded = try await AudioDecoder.decode(folder.appending(path: track.fileName))
-            tracks.append(AudioTrack(samples: decoded.samples, role: track.role))
+            let url = folder.appending(path: track.fileName)
+            let samples = CAF.holdsNoSamples(url) ? [] : try await AudioDecoder.decode(url).samples
+            tracks.append(AudioTrack(samples: samples, role: track.role))
         }
         return tracks
     }

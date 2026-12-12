@@ -136,6 +136,8 @@ private final class LibraryFinalizingHost: LiveSessionHost {
 
     func showSilenceWarning(until: Date) {}
     func hideSilenceWarning() {}
+    func showMicrophoneWarning() {}
+    func hideMicrophoneWarning() {}
     func failed(_ error: any Error) { failures.append("\(error)") }
 
     func keepDraft(_ draft: Transcript, latency: Duration?) {
