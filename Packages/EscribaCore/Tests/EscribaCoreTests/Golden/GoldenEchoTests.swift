@@ -51,6 +51,38 @@ extension Golden {
             #expect(WordErrorRate.words(text(true)).contains("tonight"), "Me talking over the Source App is kept")
         }
 
+        /// From the Live Session on Dia over the Mac's speakers: the Source App tap's first samples arrived 1.44 s after
+        /// the microphone's, and every Echo stayed on Me because it fell 1.5 s after the Source App's same words. Here
+        /// the microphone starts at once and the tap 1.5 s later, both delivering 100 ms buffers in real time.
+        @Test func aSourceAppThatStartsLateIsStillEcho() async throws {
+            let (sourceApp, microphone) = try await Self.tracks()
+            let lateness = 1.5
+            let start = ContinuousClock.now
+            func recorded(_ samples: [Float], startingAfter seconds: Double) -> [Float] {
+                let timeline = TrackTimeline(startingAt: start)
+                let buffer = Int(AudioTrack.sampleRate / 10)
+                return stride(from: 0, to: samples.count, by: buffer).flatMap { offset in
+                    let end = min(offset + buffer, samples.count)
+                    return timeline.place(Array(samples[offset..<end]), arrivedAt: start + .seconds(seconds + Double(end) / AudioTrack.sampleRate))
+                }
+            }
+            let silence = [Float](repeating: 0, count: Int(lateness * AudioTrack.sampleRate))
+            let tracks = [
+                AudioTrack(samples: recorded(sourceApp.samples, startingAfter: lateness)),
+                AudioTrack(samples: recorded(silence + microphone.samples, startingAfter: 0), role: .me),
+            ]
+
+            let finalizer = Finalizer(transcriber: try await GoldenAudio.transcriber(), diarizer: try await GoldenAudio.diarizer())
+            let transcript = try await finalizer.finalize(tracks: tracks, language: .english, prior: Transcript(title: "", language: .english))
+
+            Self.print(transcript)
+            let me = try #require(transcript.speakers.first { $0.role == .me })
+            let meText = transcript.utterances.filter { $0.speaker == me.id }.map(\.text).joined(separator: " ")
+            let meWER = WordErrorRate(reference: try Self.reference("me.txt"), hypothesis: meText)
+            Swift.print("Me, with the Source App 1.5 s late: \(meWER)")
+            #expect(meWER.rate <= Self.maxWER, "\(meWER)")
+        }
+
         /// The same tracks through the Draft Transcript, with real Silero VAD and the real transcriber, as fast as they go.
         @Test func theDraftKeepsEchoOffMeToo() async throws {
             let (sourceApp, microphone) = try await Self.tracks()

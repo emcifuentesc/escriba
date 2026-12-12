@@ -100,6 +100,17 @@ enum CAF {
     }
 }
 
+/// Places one Live Session source's samples on the timeline both tracks share, which starts when the sources are
+/// started.
+final class TrackTimeline: Sendable {
+    init(startingAt start: ContinuousClock.Instant) {}
+
+    /// `samples`, as they arrived at `arrival`, placed on the shared timeline.
+    func place(_ samples: [Float], arrivedAt arrival: ContinuousClock.Instant) -> [Float] {
+        samples
+    }
+}
+
 /// Takes a track's samples from a real-time audio thread and writes them to its file on a queue of its own, so neither
 /// the audio thread nor the cooperative pool waits on the disk.
 public final class TrackRecorder: Sendable {

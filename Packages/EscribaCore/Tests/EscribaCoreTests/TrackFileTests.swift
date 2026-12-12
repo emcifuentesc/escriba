@@ -117,4 +117,23 @@ import Testing
         #expect(abs(shortSamples[1_600] - 0.25) < 0.001)
         #expect(try await AudioDecoder.decode(otherURL).samples.count == 1_601)
     }
+
+    @Test func aSourceWhoseFirstSamplesArriveLateStartsWithTheSilenceItMissed() throws {
+        let start = ContinuousClock.now
+        let timeline = TrackTimeline(startingAt: start)
+
+        #expect(timeline.place([], arrivedAt: start + .seconds(1)).isEmpty)
+        let first = timeline.place([Float](repeating: 0.5, count: 1_600), arrivedAt: start + .seconds(1.6))
+        try #require(first.count == 25_600)
+        #expect(first[..<24_000].allSatisfy { $0 == 0 })
+        #expect(first[24_000...].allSatisfy { $0 == 0.5 })
+        #expect(timeline.place([0.25], arrivedAt: start + .seconds(1.7)) == [0.25])
+    }
+
+    @Test func aSourceWhoseFirstSamplesArriveAtOnceGetsNoSilence() {
+        let start = ContinuousClock.now
+        let timeline = TrackTimeline(startingAt: start)
+
+        #expect(timeline.place([Float](repeating: 0.5, count: 1_600), arrivedAt: start + .milliseconds(90)).count == 1_600)
+    }
 }
