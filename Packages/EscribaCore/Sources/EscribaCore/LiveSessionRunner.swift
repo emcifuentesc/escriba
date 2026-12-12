@@ -2,12 +2,15 @@ import Foundation
 import Observation
 import os
 
-/// What a `LiveSessionRunner` needs from the app: the silence warning, the Draft Transcript, Finalize, and somewhere to
-/// report failures.
+/// What a `LiveSessionRunner` needs from the app: the silence and microphone warnings, the Draft Transcript, Finalize,
+/// and somewhere to report failures.
 @MainActor
 public protocol LiveSessionHost: AnyObject {
     func showSilenceWarning(until: Date)
     func hideSilenceWarning()
+    /// The microphone sends no audio while the session records; the Source App still does.
+    func showMicrophoneWarning()
+    func hideMicrophoneWarning()
     /// Keeps the Draft Transcript in the Library as it grows: once when the session starts, then after each Utterance.
     /// `latency` is how long after its speech ended the newest Utterance arrived; nil for the first save and for
     /// Utterances a pause or Stop ended.
@@ -36,6 +39,7 @@ public final class LiveSessionRunner {
     /// What the next `.finalize` Finalizes: a stopped recording, or an interrupted session being recovered.
     @ObservationIgnored private var recorded: (transcript: Transcript, folder: URL)?
     @ObservationIgnored private var ticking: Task<Void, Never>?
+    @ObservationIgnored private var microphoneStalled = false
     @ObservationIgnored private let activity: InteractiveActivity?
 
     private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "live-session")
@@ -203,6 +207,7 @@ public final class LiveSessionRunner {
         guard case .recording = session.state else {
             ticking?.cancel()
             ticking = nil
+            noteMicrophone(stalled: false)
             return
         }
         guard ticking == nil else { return }
@@ -210,8 +215,22 @@ public final class LiveSessionRunner {
             while !Task.isCancelled {
                 try? await Task.sleep(for: tickInterval)
                 guard !Task.isCancelled, let recording else { return }
+                noteMicrophone(stalled: recording.microphoneIsStalled)
                 send(.tick(recording.levels()))
             }
+        }
+    }
+
+    /// Warns while the microphone sends nothing, and restarts it once each time it stalls.
+    private func noteMicrophone(stalled: Bool) {
+        guard stalled != microphoneStalled else { return }
+        microphoneStalled = stalled
+        if stalled {
+            Self.log.error("The microphone sent no audio for \(MicrophoneStream.stallAfter, privacy: .public)")
+            recording?.restartMicrophone()
+            host?.showMicrophoneWarning()
+        } else {
+            host?.hideMicrophoneWarning()
         }
     }
 }

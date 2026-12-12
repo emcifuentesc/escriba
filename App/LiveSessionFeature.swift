@@ -14,6 +14,8 @@ final class LiveSessionFeature: LiveSessionHost {
 
     /// When the session stops unless there is sound or the user keeps it; nil without a silence warning.
     private(set) var silenceWarningUntil: Date?
+    /// The microphone sends no audio while the session records.
+    private(set) var microphoneStalled = false
 
     let permissions: PermissionCenter
     @ObservationIgnored private(set) lazy var runner = LiveSessionRunner(host: self, activity: activity)
@@ -23,6 +25,7 @@ final class LiveSessionFeature: LiveSessionHost {
     @ObservationIgnored private let diarizer: FluidAudioDiarizer
     @ObservationIgnored private let warningPill = FloatingPill(heightAboveDock: 60, clickable: true)
     @ObservationIgnored private let speakersPill = FloatingPill(heightAboveDock: 60, clickable: true)
+    @ObservationIgnored private let microphonePill = FloatingPill(heightAboveDock: 100, clickable: true)
     @ObservationIgnored private var hidingSpeakersWarning: Task<Void, Never>?
     @ObservationIgnored private let activity: InteractiveActivity
     private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "live-session")
@@ -117,6 +120,16 @@ final class LiveSessionFeature: LiveSessionHost {
         warningPill.hide()
     }
 
+    func showMicrophoneWarning() {
+        microphoneStalled = true
+        microphonePill.show(MicrophoneWarning { [weak self] in self?.microphonePill.hide() })
+    }
+
+    func hideMicrophoneWarning() {
+        microphoneStalled = false
+        microphonePill.hide()
+    }
+
     func keepDraft(_ draft: Transcript, latency: Duration?) {
         do {
             try library.keepDraft(draft)
@@ -173,6 +186,21 @@ private struct SpeakersWarning: View {
     }
 }
 
+/// The floating warning while the microphone sends no audio; clicking it dismisses it. The menu keeps saying so.
+private struct MicrophoneWarning: View {
+    let dismiss: () -> Void
+
+    var body: some View {
+        Button(action: dismiss) {
+            HStack(spacing: 6) {
+                Image(systemName: "mic.slash.fill")
+                Text("Your microphone isn't sending audio, so only the Source App is recorded. Check the input in Sound settings.")
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 /// The floating warning before a silent Live Session stops; clicking it keeps recording.
 private struct SilenceWarning: View {
     let until: Date
@@ -208,6 +236,9 @@ struct LiveSessionMenu: View {
             }
         case .recording(_, _, let silence):
             Text("Recording \(name) in \(recording?.language.name ?? "")")
+            if liveSession.microphoneStalled {
+                Label("Your microphone isn't sending audio", systemImage: "mic.slash.fill")
+            }
             if case .warning = silence {
                 Button("Keep Recording") { liveSession.keepRecording() }
             }

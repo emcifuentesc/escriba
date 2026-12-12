@@ -225,6 +225,8 @@ private final class RecoveryHost: LiveSessionHost {
 
     func showSilenceWarning(until: Date) {}
     func hideSilenceWarning() {}
+    func showMicrophoneWarning() {}
+    func hideMicrophoneWarning() {}
     func keepDraft(_ draft: Transcript, latency: Duration?) {}
     func failed(_ error: any Error) { failures.append("\(error)") }
 

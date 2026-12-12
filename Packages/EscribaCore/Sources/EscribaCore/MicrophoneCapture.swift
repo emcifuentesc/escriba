@@ -30,10 +30,20 @@ public final class MicrophoneCapture: AudioCapture {
 }
 
 /// The default input device with AVAudioEngine, converted to 16 kHz mono buffer by buffer as it arrives.
+///
+/// AVAudioEngine stops itself when the input device's configuration changes, as when another input becomes the default
+/// or Bluetooth headphones switch profiles, and doesn't start again. The stream then starts it again on whatever the
+/// default input is now, in its new format.
 @MainActor
 public final class MicrophoneStream {
+    /// How long a running stream may go without a buffer before it counts as stalled.
+    public static let stallAfter: Duration = .seconds(2)
+
     private let engine = AVAudioEngine()
     private let voiceProcessing: Bool
+    private let liveness = Liveness()
+    private var running: (onSamples: @Sendable ([Float]) -> Void, onRestart: @MainActor () -> Void)?
+    private var configurationChanges: (any NSObjectProtocol)?
 
     /// With `voiceProcessing`, Apple's voice processing cancels the echo of what the Mac plays from the microphone,
     /// with as little ducking of other apps' sound as it allows. Where it can't be turned on, the microphone records
@@ -43,8 +53,42 @@ public final class MicrophoneStream {
         self.voiceProcessing = voiceProcessing
     }
 
-    /// `onSamples` runs on the audio thread with each converted buffer.
-    public func start(onSamples: @escaping @Sendable ([Float]) -> Void) throws {
+    /// `onSamples` runs on the audio thread with each converted buffer. `onRestart` runs after the stream starts again
+    /// on a changed input device, which leaves a gap of a few buffers.
+    public func start(
+        onRestart: @escaping @MainActor () -> Void = {},
+        onSamples: @escaping @Sendable ([Float]) -> Void
+    ) throws {
+        liveness.heard(at: .now)
+        try startEngine(onSamples)
+        running = (onSamples, onRestart)
+        configurationChanges = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.restart(because: "the input device changed") }
+        }
+    }
+
+    /// Whether the stream is running yet hasn't delivered a buffer for `stallAfter`.
+    public var isStalled: Bool {
+        running != nil && liveness.silence(at: .now) > Self.stallAfter
+    }
+
+    /// Stops the engine and starts it again on the current default input. Does nothing unless running.
+    public func restart(because reason: String) {
+        guard let running else { return }
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        do {
+            try startEngine(running.onSamples)
+            Self.log.info("Restarted the microphone because \(reason, privacy: .public)")
+        } catch {
+            Self.log.error("Can't restart the microphone after \(reason, privacy: .public): \(error, privacy: .public)")
+        }
+        running.onRestart()
+    }
+
+    private func startEngine(_ onSamples: @escaping @Sendable ([Float]) -> Void) throws {
         let input = engine.inputNode
         if voiceProcessing, !input.isVoiceProcessingEnabled {
             do {
@@ -58,7 +102,7 @@ public final class MicrophoneStream {
         guard let resampler = MonoResampler(from: inputFormat) else {
             throw MicrophoneCaptureError.unsupportedFormat(inputFormat.description)
         }
-        input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat, block: Self.tap(resampler, onSamples))
+        input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat, block: Self.tap(resampler, liveness, onSamples))
         engine.prepare()
         do {
             try engine.start()
@@ -69,6 +113,9 @@ public final class MicrophoneStream {
     }
 
     public func stop() {
+        if let configurationChanges { NotificationCenter.default.removeObserver(configurationChanges) }
+        configurationChanges = nil
+        running = nil
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
     }
@@ -76,8 +123,28 @@ public final class MicrophoneStream {
     private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "microphone")
 
     /// Built outside the main actor so the block doesn't inherit its isolation; the audio thread calls it.
-    private nonisolated static func tap(_ resampler: MonoResampler, _ onSamples: @escaping @Sendable ([Float]) -> Void) -> AVAudioNodeTapBlock {
-        { pcm, _ in onSamples(resampler.convert(pcm)) }
+    private nonisolated static func tap(
+        _ resampler: MonoResampler,
+        _ liveness: Liveness,
+        _ onSamples: @escaping @Sendable ([Float]) -> Void
+    ) -> AVAudioNodeTapBlock {
+        { pcm, _ in
+            liveness.heard(at: .now)
+            onSamples(resampler.convert(pcm))
+        }
+    }
+}
+
+/// When a stream last delivered a buffer, or started, written from the audio thread.
+final class Liveness: Sendable {
+    private let lastHeard = Mutex<ContinuousClock.Instant>(.now)
+
+    func heard(at now: ContinuousClock.Instant) {
+        lastHeard.withLock { $0 = now }
+    }
+
+    func silence(at now: ContinuousClock.Instant) -> Duration {
+        now - lastHeard.withLock { $0 }
     }
 }
 

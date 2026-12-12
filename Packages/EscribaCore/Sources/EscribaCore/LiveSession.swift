@@ -83,6 +83,13 @@ public final class LiveSessionRecording {
         try startSources()
     }
 
+    /// Whether the microphone has sent no audio for `MicrophoneStream.stallAfter` while recording.
+    public var microphoneIsStalled: Bool { microphone.isStalled }
+
+    public func restartMicrophone() {
+        microphone.restart(because: "it sent no audio")
+    }
+
     /// The RMS of each track since the previous call.
     public func levels() -> TrackLevels {
         TrackLevels(microphone: microphoneLevel.take(), sourceApp: sourceAppLevel.take())
@@ -107,7 +114,8 @@ public final class LiveSessionRecording {
             sourceAppFeed?.append(samples)
         }
         do {
-            try microphone.start { samples in
+            // What the Source App recorded during the gap is silence on the microphone, so the tracks stay in step.
+            try microphone.start(onRestart: { TrackRecorder.alignEnds([microphoneRecorder, sourceAppRecorder]) }) { samples in
                 microphoneLevel.add(samples)
                 microphoneRecorder.append(samples)
                 microphoneFeed?.append(samples)
