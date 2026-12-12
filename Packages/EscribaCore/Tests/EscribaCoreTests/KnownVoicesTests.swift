@@ -163,6 +163,27 @@ import Testing
         #expect(accepted.speaker(1) == Speaker(id: 1, label: "Ana", embedding: Self.anaAgain))
     }
 
+    @Test func givingASuggestedLabelToAnotherSpeakerRejectsTheSuggestion() throws {
+        let known = KnownVoice.all(in: [try Self.labeled()])
+        var transcript = Self.meeting([Speaker(id: 1, embedding: [-1, -1]), Speaker(id: 2, embedding: Self.anaAgain)])
+            .suggestingLabels(from: known, threshold: 0.1)
+        #expect(transcript.speakers.map(\.label) == [nil, "Ana"])
+
+        try transcript.rename(speaker: 1, label: "Ana")
+
+        #expect(transcript.speaker(2) == Speaker(id: 2, rejectedLabels: ["Ana"], embedding: Self.anaAgain))
+        #expect(transcript.speakers.map(\.label) == ["Ana", nil])
+    }
+
+    @Test func savingAForgottenSpeakersLabelUnchangedKeepsItForgotten() throws {
+        var earlier = try Self.labeled()
+        earlier.forgetVoices(["Ana"])
+
+        try earlier.rename(speaker: 1, label: "Ana ")
+
+        #expect(earlier.speaker(1)?.isVoiceForgotten == true)
+    }
+
     @Test func forgettingAVoiceKeepsItsLabelsWithdrawsItsSuggestionsAndLabelingAgainMakesItKnown() throws {
         var earlier = try Self.labeled()
         var suggested = Self.meeting([Speaker(id: 1, embedding: Self.anaAgain)])
@@ -175,6 +196,7 @@ import Testing
         #expect(suggested.speaker(1) == Speaker(id: 1, embedding: Self.anaAgain))
         #expect(KnownVoice.all(in: [earlier, suggested]).map(\.label) == ["Ben"])
 
+        try earlier.rename(speaker: 1, label: "")
         try earlier.rename(speaker: 1, label: "Ana")
         #expect(KnownVoice.all(in: [earlier]).map(\.label) == ["Ana", "Ben"])
     }

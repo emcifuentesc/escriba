@@ -51,13 +51,18 @@ public struct Corrections: Sendable, Equatable, Codable {
 extension Transcript {
     /// Sets the **Speaker Label**. A blank label clears it, so the Speaker goes back to its generic name. The label is
     /// the user's own from now on, so the voice becomes a Known Voice again if it was forgotten; changing or clearing
-    /// a suggested label rejects the suggestion.
+    /// a suggested label rejects the suggestion. Saving an unchanged label of the user's changes nothing. Giving a
+    /// label suggested for another Speaker rejects it there, so no two Speakers share it.
     public mutating func rename(speaker id: Speaker.ID, label: String) throws(CorrectionError) {
         let index = try speakerIndex(id)
         let label = label.trimmingCharacters(in: .whitespacesAndNewlines)
         let new = label.isEmpty ? nil : label
+        guard speakers[index].isLabelSuggested || speakers[index].label != new else { return }
         if speakers[index].isLabelSuggested, let suggested = speakers[index].label, suggested != new {
             speakers[index].rejectedLabels.append(suggested)
+        }
+        for other in speakers.indices where other != index && speakers[other].isLabelSuggested && speakers[other].label == new {
+            try rejectSuggestedLabel(speaker: speakers[other].id)
         }
         speakers[index].label = new
         speakers[index].isLabelSuggested = false
