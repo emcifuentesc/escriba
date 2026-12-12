@@ -101,13 +101,27 @@ enum CAF {
 }
 
 /// Places one Live Session source's samples on the timeline both tracks share, which starts when the sources are
-/// started.
+/// started. Each source delivers its first samples some time after that, and how long differs by source and device: a
+/// Source App tap has started 1.4 s after the microphone. Silence in front of the first samples makes up the
+/// difference, so a moment is at the same position in both tracks and EchoFilter can match their words by time.
 final class TrackTimeline: Sendable {
-    init(startingAt start: ContinuousClock.Instant) {}
+    private let start: ContinuousClock.Instant
+    private let placedFirst = Mutex(false)
+
+    init(startingAt start: ContinuousClock.Instant) {
+        self.start = start
+    }
 
     /// `samples`, as they arrived at `arrival`, placed on the shared timeline.
     func place(_ samples: [Float], arrivedAt arrival: ContinuousClock.Instant) -> [Float] {
-        samples
+        guard !samples.isEmpty else { return samples }
+        let isFirst = placedFirst.withLock { placed in
+            defer { placed = true }
+            return !placed
+        }
+        guard isFirst else { return samples }
+        let missed = Int(((arrival - start).timeInterval * AudioTrack.sampleRate).rounded()) - samples.count
+        return missed > 0 ? [Float](repeating: 0, count: missed) + samples : samples
     }
 }
 

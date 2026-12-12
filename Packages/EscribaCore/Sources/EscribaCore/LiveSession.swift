@@ -108,15 +108,19 @@ public final class LiveSessionRecording {
     private func startSources() throws {
         let (sourceAppRecorder, sourceAppLevel, sourceAppFeed) = (sourceAppRecorder, sourceAppLevel, liveDraft?.sourceApp)
         let (microphoneRecorder, microphoneLevel, microphoneFeed) = (microphoneRecorder, microphoneLevel, liveDraft?.microphone)
-        tap = try SourceAppTap(sourceApp) { samples in
-            sourceAppLevel.add(samples)
+        let start = ContinuousClock.now
+        let (sourceAppTimeline, microphoneTimeline) = (TrackTimeline(startingAt: start), TrackTimeline(startingAt: start))
+        tap = try SourceAppTap(sourceApp) { captured in
+            sourceAppLevel.add(captured)
+            let samples = sourceAppTimeline.place(captured, arrivedAt: .now)
             sourceAppRecorder.append(samples)
             sourceAppFeed?.append(samples)
         }
         do {
             // What the Source App recorded during the gap is silence on the microphone, so the tracks stay in step.
-            try microphone.start(onRestart: { TrackRecorder.alignEnds([microphoneRecorder, sourceAppRecorder]) }) { samples in
-                microphoneLevel.add(samples)
+            try microphone.start(onRestart: { TrackRecorder.alignEnds([microphoneRecorder, sourceAppRecorder]) }) { captured in
+                microphoneLevel.add(captured)
+                let samples = microphoneTimeline.place(captured, arrivedAt: .now)
                 microphoneRecorder.append(samples)
                 microphoneFeed?.append(samples)
             }
