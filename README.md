@@ -11,8 +11,12 @@ Escriba is in early development. The current build is the app skeleton: a menu b
 With [Homebrew](https://brew.sh):
 
 ```sh
-brew install --cask emcifuentesc/escriba/escriba
+brew tap emcifuentesc/escriba
+brew trust emcifuentesc/escriba
+brew install --cask escriba
 ```
+
+Homebrew asks you to trust a third-party tap once before it installs from it.
 
 Or download the .dmg from the [latest release](https://github.com/emcifuentesc/escriba/releases/latest), open it, and drag Escriba to Applications. The app is signed and notarized.
 
