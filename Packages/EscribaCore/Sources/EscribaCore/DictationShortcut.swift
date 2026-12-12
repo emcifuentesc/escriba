@@ -7,6 +7,10 @@ public enum DictationShortcut: Hashable, Sendable, Codable {
 
     public static let `default` = DictationShortcut.modifierKey(.rightCommand)
 
+    public var modifierKey: ModifierKey? {
+        if case .modifierKey(let key) = self { key } else { nil }
+    }
+
     public var combination: KeyCombination? {
         if case .combination(let combination) = self { combination } else { nil }
     }

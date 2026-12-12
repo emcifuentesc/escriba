@@ -24,6 +24,8 @@ public final class LanguageHotkeyMonitor {
         didSet { register() }
     }
 
+    nonisolated static let id = EventHotKeyID(signature: OSType(0x4553_4C47), id: 1)
+
     private let onPress: @MainActor () -> Void
     private var handler: EventHandlerRef?
     private var registration: EventHotKeyRef?
@@ -42,7 +44,8 @@ public final class LanguageHotkeyMonitor {
             var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
             InstallEventHandler(
                 GetApplicationEventTarget(),
-                { _, _, userData in
+                { _, event, userData in
+                    guard let event, hotKeyID(of: event) == LanguageHotkeyMonitor.id else { return OSStatus(eventNotHandledErr) }
                     let monitor = Unmanaged<LanguageHotkeyMonitor>.fromOpaque(userData!).takeUnretainedValue()
                     MainActor.assumeIsolated { monitor.onPress() }
                     return noErr
@@ -61,11 +64,10 @@ public final class LanguageHotkeyMonitor {
         if let registration { UnregisterEventHotKey(registration) }
         registration = nil
         guard handler != nil, let shortcut else { return false }
-        let id = EventHotKeyID(signature: OSType(0x4553_4C47), id: 1)
         let status = RegisterEventHotKey(
             UInt32(shortcut.keyCode),
             shortcut.carbonModifiers,
-            id,
+            Self.id,
             GetApplicationEventTarget(),
             0,
             &registration
