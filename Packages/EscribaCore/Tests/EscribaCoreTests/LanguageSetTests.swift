@@ -55,22 +55,30 @@ struct LanguageSettingsTests {
         return (LanguageSettings(defaults: defaults), defaults)
     }
 
-    @Test func defaultsToEnglishOnly() throws {
+    @MainActor @Test func defaultsToEnglishOnly() throws {
         let (settings, _) = try settings("LanguageSettingsTests.default")
 
         #expect(settings.active == ActiveLanguage(.english, in: LanguageSet(.english)))
-        #expect(settings.hotkey == .controlOptionL)
+        #expect(settings.shortcut.title == "⌃⌥L")
     }
 
-    @Test func remembersTheSetTheActiveLanguageAndTheHotkey() throws {
+    @Test func remembersTheSetTheActiveLanguageAndTheShortcut() throws {
         let (settings, defaults) = try settings("LanguageSettingsTests.remember")
+        let controlShiftSpace = try KeyCombination(keyCode: 49, modifiers: [.control, .shift])
 
         settings.active = ActiveLanguage(.auto, in: LanguageSet(.auto, .english, .spanish))
-        settings.hotkey = .controlShiftL
+        settings.shortcut = controlShiftSpace
 
         let reloaded = LanguageSettings(defaults: defaults)
         #expect(reloaded.active == ActiveLanguage(.auto, in: LanguageSet(.auto, .english, .spanish)))
-        #expect(reloaded.hotkey == .controlShiftL)
+        #expect(reloaded.shortcut == controlShiftSpace)
+    }
+
+    @MainActor @Test func migratesTheShortcutChosenBeforeRecording() throws {
+        let (settings, defaults) = try settings("LanguageSettingsTests.migrate")
+        defaults.set("controlOptionCommandL", forKey: LanguageSettings.legacyHotkeyKey)
+
+        #expect(settings.shortcut.title == "⌃⌥⌘L")
     }
 
     @Test func damagedPreferencesFallBackToANonEmptySet() throws {

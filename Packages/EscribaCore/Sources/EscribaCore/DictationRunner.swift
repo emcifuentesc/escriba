@@ -9,13 +9,22 @@ public protocol DictationIndicator {
     func hide()
 }
 
+/// Plays the **Dictation** sounds; the user can turn them off in Settings.
+@MainActor
+public protocol DictationSounds {
+    func play(_ sound: DictationSound)
+}
+
 /// Feeds events to a `DictationController` and carries out the effects it asks for.
 @MainActor @Observable
 public final class DictationRunner {
     /// Holds shorter than this are treated as an accidental tap and not transcribed.
     static let minimumSamples = 4_000
 
-    public private(set) var controller = DictationController()
+    /// Not observed: every keystroke on the Mac reaches it, and nothing should redraw for those.
+    @ObservationIgnored public private(set) var controller = DictationController()
+    /// Changes only when Dictation starts listening, starts transcribing, or ends, so the menu bar redraws only then.
+    public private(set) var phase = DictationPhase.idle
     /// From releasing the hotkey to handing text to the inserter, for the most recent Dictation.
     public private(set) var lastLatency: Duration?
     public private(set) var history = DictationHistory()
@@ -23,6 +32,7 @@ public final class DictationRunner {
     @ObservationIgnored private let capture: any AudioCapture
     @ObservationIgnored private let inserter: any TextInserter
     @ObservationIgnored private let indicator: any DictationIndicator
+    @ObservationIgnored private let sounds: (any DictationSounds)?
     @ObservationIgnored private let transcriber: @MainActor () -> (any Transcriber)?
     @ObservationIgnored private let activeLanguage: @MainActor () -> Language
     @ObservationIgnored private let now: @MainActor () -> ContinuousClock.Instant
@@ -38,6 +48,7 @@ public final class DictationRunner {
         capture: any AudioCapture,
         inserter: any TextInserter,
         indicator: any DictationIndicator,
+        sounds: (any DictationSounds)? = nil,
         transcriber: @escaping @MainActor () -> (any Transcriber)?,
         activeLanguage: @escaping @MainActor () -> Language,
         now: @escaping @MainActor () -> ContinuousClock.Instant = { .now },
@@ -46,6 +57,7 @@ public final class DictationRunner {
         self.capture = capture
         self.inserter = inserter
         self.indicator = indicator
+        self.sounds = sounds
         self.transcriber = transcriber
         self.activeLanguage = activeLanguage
         self.now = now
@@ -62,6 +74,7 @@ public final class DictationRunner {
         for effect in effects {
             perform(effect)
         }
+        if controller.state.phase != phase { phase = controller.state.phase }
         // From the first press until the text is inserted or dropped, the Queue stays off the speech model.
         if controller.state == .idle { activity?.release(.dictation) } else { activity?.claim(.dictation) }
     }
@@ -78,6 +91,8 @@ public final class DictationRunner {
 
     private func perform(_ effect: DictationEffect) {
         switch effect {
+        case .play(let sound):
+            sounds?.play(sound)
         case .startCapture:
             do {
                 try capture.start()

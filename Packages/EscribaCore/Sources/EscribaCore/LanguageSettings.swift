@@ -3,7 +3,8 @@ import Foundation
 public struct LanguageSettings {
     static let setKey = "language.set"
     static let activeKey = "language.active"
-    static let hotkeyKey = "language.hotkey"
+    static let shortcutKey = "language.shortcut"
+    static let legacyHotkeyKey = "language.hotkey"
 
     private let defaults: UserDefaults
 
@@ -25,8 +26,25 @@ public struct LanguageSettings {
         }
     }
 
-    public var hotkey: LanguageHotkey {
-        get { defaults.string(forKey: Self.hotkeyKey).flatMap(LanguageHotkey.init(rawValue:)) ?? .default }
-        nonmutating set { defaults.set(newValue.rawValue, forKey: Self.hotkeyKey) }
+    /// The shortcut that cycles the **Active Language**. Unknown or damaged values fall back to the default.
+    public var shortcut: KeyCombination {
+        get {
+            if let data = defaults.data(forKey: Self.shortcutKey) {
+                return (try? JSONDecoder().decode(KeyCombination.self, from: data)) ?? .languageCycleDefault
+            }
+            return defaults.string(forKey: Self.legacyHotkeyKey).flatMap { Self.legacyHotkeys[$0] } ?? .languageCycleDefault
+        }
+        nonmutating set {
+            defaults.set(try? JSONEncoder().encode(newValue), forKey: Self.shortcutKey)
+            defaults.removeObject(forKey: Self.legacyHotkeyKey)
+        }
     }
+
+    /// Before shortcuts could be recorded, one of four fixed choices was stored by name.
+    static let legacyHotkeys: [String: KeyCombination] = [
+        "controlOptionL": .languageCycleDefault,
+        "controlOptionK": try! KeyCombination(keyCode: 40, modifiers: [.control, .option]),
+        "controlShiftL": try! KeyCombination(keyCode: 37, modifiers: [.control, .shift]),
+        "controlOptionCommandL": try! KeyCombination(keyCode: 37, modifiers: [.control, .option, .command]),
+    ]
 }
