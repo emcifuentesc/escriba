@@ -350,7 +350,7 @@ private struct DraftBadge: View {
         switch live {
         case .recording: "record.circle.fill"
         case .paused: "pause.circle.fill"
-        case .stopping, .finalizing: "waveform.badge.ellipsis"
+        case .stopping, .finalizing: "ellipsis.circle"
         case .idle, nil: "doc.badge.ellipsis"
         }
     }
