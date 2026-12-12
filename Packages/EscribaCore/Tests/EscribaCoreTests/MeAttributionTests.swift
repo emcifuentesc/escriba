@@ -95,6 +95,66 @@ import Testing
         #expect(mix.samples.count == max(Self.microphone.samples.count, Self.sourceApp.samples.count))
     }
 
+    /// Writes each track to a new session folder; a nil track is left out of it.
+    static func sessionFolder(_ tracks: [(LibraryTrack, [Float]?)]) throws -> URL {
+        let folder = URL.temporaryDirectory.appending(path: "EscribaCoreTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for case let (track, samples?) in tracks {
+            let writer = try TrackFileWriter(url: folder.appending(path: track.fileName))
+            try writer.append(samples)
+            try writer.close()
+        }
+        return folder
+    }
+
+    static let recorded = Transcript(
+        title: "Weekly sync",
+        language: .spanish,
+        libraryTracks: [LiveSessionRecording.microphoneTrack, LiveSessionRecording.sourceAppTrack]
+    )
+
+    /// A microphone that delivered nothing leaves a track with no samples, or none at all.
+    @Test(arguments: [[Float](), nil])
+    func aMicrophoneTrackWithNoAudioFinalizesWithTheSourceAppAlone(microphone: [Float]?) async throws {
+        let folder = try Self.sessionFolder([
+            (LiveSessionRecording.microphoneTrack, microphone),
+            (LiveSessionRecording.sourceAppTrack, Self.sourceApp.samples),
+        ])
+
+        let transcript = try await LiveSessionFinalizer(transcriber: WordSampleTranscriber(), diarizer: OneVoiceDiarizer())
+            .run(Self.recorded, folder: folder)
+
+        #expect(transcript.stage == .finalized)
+        #expect(transcript.speakers.map(\.name) == ["Speaker 1", "Me"])
+        #expect(transcript.utterances.map(\.text) == ["w0 w1 w2 w3 w4 w5"])
+        #expect(transcript.utterances.allSatisfy { $0.speaker == 1 })
+        let mix = try await AudioDecoder.decode(folder.appending(path: Library.liveSessionMixFileName))
+        #expect(mix.samples.count == Self.sourceApp.samples.count)
+    }
+
+    @Test func aSessionWithNoAudioOnEitherTrackFinalizesEmpty() async throws {
+        let folder = try Self.sessionFolder([
+            (LiveSessionRecording.microphoneTrack, []),
+            (LiveSessionRecording.sourceAppTrack, []),
+        ])
+
+        let transcript = try await LiveSessionFinalizer(transcriber: WordSampleTranscriber(), diarizer: OneVoiceDiarizer())
+            .run(Self.recorded, folder: folder)
+
+        #expect(transcript.stage == .finalized)
+        #expect(transcript.utterances.isEmpty)
+        #expect(transcript.speakers == [Speaker(id: 1, role: .me)])
+    }
+
+    @Test func aDamagedTrackStillFails() async throws {
+        let folder = try Self.sessionFolder([(LiveSessionRecording.sourceAppTrack, Self.sourceApp.samples)])
+        try Data("not audio".utf8).write(to: folder.appending(path: LiveSessionRecording.microphoneTrack.fileName))
+
+        await #expect(throws: AudioDecoderError.self) {
+            try await LiveSessionFinalizer.tracks(of: Self.recorded, in: folder)
+        }
+    }
+
     @Test func theMixIsTheSumOfTheTracksAsLongAsTheLongest() {
         #expect(LiveSessionFinalizer.mix([[0.25, 0.5], [0.25, -0.5, 0.75]]) == [0.5, 0, 0.75])
     }
