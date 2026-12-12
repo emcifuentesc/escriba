@@ -3,38 +3,37 @@ import Foundation
 import os
 import Synchronization
 
-/// Watches every app's key events for the **Dictation** shortcut through an event tap, which needs Accessibility.
-/// The tap filters rather than only listens, so a combination's keystrokes never reach the app being dictated into.
-/// It runs on its own thread: every keystroke on the Mac waits for a filtering tap, so it must never wait behind
-/// Escriba's main thread.
+/// Watches for the **Dictation** shortcut. A modifier key on its own is read from an event tap, which needs
+/// Accessibility; it only listens, so no keystroke on the Mac ever waits for Escriba. A combination is a system hot
+/// key (`CombinationHotKey`). The tap runs on its own thread so it never waits behind Escriba's main thread.
 @MainActor
 public final class HotkeyMonitor {
     /// Nil stops matching, while a new shortcut is recorded in Settings.
     public var shortcut: DictationShortcut? {
-        didSet {
-            let shortcut = shortcut
-            tap.matcher.withLock { $0.shortcut = shortcut }
-        }
+        didSet { apply() }
     }
 
     private let tap: Tap
+    private let hotKey: CombinationHotKey
 
     public init(shortcut: DictationShortcut?, onEvent: @escaping @MainActor @Sendable (DictationEvent) -> Void) {
         self.shortcut = shortcut
-        tap = Tap(matcher: ShortcutMatcher(shortcut: shortcut), onEvent: onEvent)
+        tap = Tap(matcher: ShortcutMatcher(modifierKey: shortcut?.modifierKey), onEvent: onEvent)
+        hotKey = CombinationHotKey(onEvent: onEvent)
     }
 
     public var isRunning: Bool { tap.port.withLock { $0 != nil } }
 
-    /// Installs the tap if it isn't already; returns false while Accessibility isn't granted.
+    /// Installs the tap and registers a combination if it isn't already; returns false while Accessibility isn't
+    /// granted.
     @discardableResult
     public func start() -> Bool {
         if isRunning { return true }
-        let events: [CGEventType] = [.keyDown, .keyUp, .flagsChanged]
+        let events: [CGEventType] = [.keyDown, .flagsChanged]
         guard let port = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
-            options: .defaultTap,
+            options: .listenOnly,
             eventsOfInterest: events.reduce(0) { $0 | CGEventMask(1 << $1.rawValue) },
             callback: receiveTapEvent,
             userInfo: Unmanaged.passUnretained(tap).toOpaque()
@@ -49,7 +48,14 @@ public final class HotkeyMonitor {
         thread.name = "Escriba dictation shortcut"
         thread.qualityOfService = .userInteractive
         thread.start()
+        apply()
         return true
+    }
+
+    private func apply() {
+        let modifierKey = shortcut?.modifierKey
+        tap.matcher.withLock { $0.modifierKey = modifierKey }
+        if isRunning { hotKey.register(shortcut?.combination) }
     }
 }
 
@@ -86,8 +92,6 @@ final class Tap: Sendable {
         switch type {
         case .keyDown:
             keyEvent = .keyDown(keyCode: keyCode, flags: flags, isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0)
-        case .keyUp:
-            keyEvent = .keyUp(keyCode: keyCode, flags: flags)
         case .flagsChanged:
             keyEvent = .flagsChanged(keyCode: keyCode, flags: flags)
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
@@ -97,12 +101,11 @@ final class Tap: Sendable {
         default:
             return Unmanaged.passUnretained(event)
         }
-        let outcome = matcher.withLock { $0.handle(keyEvent) }
-        if let dictationEvent = outcome.event {
+        if let dictationEvent = matcher.withLock({ $0.handle(keyEvent) }) {
             DispatchQueue.main.async { [onEvent] in
                 MainActor.assumeIsolated { onEvent(dictationEvent) }
             }
         }
-        return outcome.swallow ? nil : Unmanaged.passUnretained(event)
+        return Unmanaged.passUnretained(event)
     }
 }

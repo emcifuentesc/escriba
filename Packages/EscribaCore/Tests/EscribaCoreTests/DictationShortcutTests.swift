@@ -19,146 +19,53 @@ private func combination(_ keyCode: UInt16, _ modifiers: Modifiers) throws -> Ke
     try KeyCombination(keyCode: keyCode, modifiers: modifiers)
 }
 
-/// Feeds events in order and collects the hotkey events and which events were swallowed.
-private func run(_ shortcut: DictationShortcut, _ events: [KeyEvent]) -> [ShortcutMatcher.Outcome] {
-    var matcher = ShortcutMatcher(shortcut: shortcut)
+/// Feeds events in order and collects the Dictation events they make.
+private func run(_ key: ModifierKey, _ events: [KeyEvent]) -> [DictationEvent?] {
+    let matcher = ShortcutMatcher(modifierKey: key)
     return events.map { matcher.handle($0) }
-}
-
-private func passed(_ event: DictationEvent? = nil) -> ShortcutMatcher.Outcome {
-    ShortcutMatcher.Outcome(event: event, swallow: false)
-}
-
-private func swallowed(_ event: DictationEvent? = nil) -> ShortcutMatcher.Outcome {
-    ShortcutMatcher.Outcome(event: event, swallow: true)
 }
 
 struct ModifierKeyShortcutTests {
     @Test func rightOptionPressAndRelease() {
-        #expect(run(.modifierKey(.rightOption), [
+        #expect(run(.rightOption, [
             .flagsChanged(keyCode: 61, flags: option | rightOption | nonCoalesced),
             .flagsChanged(keyCode: 61, flags: nonCoalesced),
-        ]) == [passed(.hotkeyDown), passed(.hotkeyUp)])
+        ]) == [.hotkeyDown, .hotkeyUp])
     }
 
     @Test func rightOptionReleasedWhileLeftOptionStillHeld() {
-        #expect(run(.modifierKey(.rightOption), [
+        #expect(run(.rightOption, [
             .flagsChanged(keyCode: 61, flags: option | leftOption | nonCoalesced),
-        ]) == [passed(.hotkeyUp)])
+        ]) == [.hotkeyUp])
     }
 
     @Test func otherModifiersAreIgnored() {
-        #expect(run(.modifierKey(.rightOption), [
+        #expect(run(.rightOption, [
             .flagsChanged(keyCode: 58, flags: option | leftOption | nonCoalesced),
             .flagsChanged(keyCode: 56, flags: shift | 0x02 | nonCoalesced),
-        ]) == [passed(), passed()])
+        ]) == [nil, nil])
     }
 
-    @Test func anyKeyIsAnotherKeyAndIsNeverSwallowed() {
-        #expect(run(.modifierKey(.rightOption), [
+    @Test func anyKeyIsAnotherKey() {
+        #expect(run(.rightOption, [
             .keyDown(keyCode: letterD, flags: option | rightOption, isRepeat: false),
             .keyUp(keyCode: letterD, flags: option | rightOption),
-        ]) == [passed(.otherKeyDown), passed()])
+        ]) == [.otherKeyDown, nil])
     }
 
     @Test func fnIsMatchedByItsKeyCode() {
-        #expect(run(.modifierKey(.function), [
+        #expect(run(.function, [
             .flagsChanged(keyCode: 63, flags: 0x80_0000 | nonCoalesced),
             .flagsChanged(keyCode: 63, flags: nonCoalesced),
-        ]) == [passed(.hotkeyDown), passed(.hotkeyUp)])
+        ]) == [.hotkeyDown, .hotkeyUp])
     }
 }
 
 struct CombinationShortcutTests {
-    private let controlOptionSpace: DictationShortcut
-
-    init() throws {
-        controlOptionSpace = .combination(try combination(space, [.control, .option]))
-    }
-
-    @Test func pressAndReleaseTheKeyAreSwallowed() {
-        #expect(run(controlOptionSpace, [
-            .flagsChanged(keyCode: 59, flags: control | leftControl),
-            .flagsChanged(keyCode: 58, flags: control | leftControl | option | leftOption),
-            .keyDown(keyCode: space, flags: control | option, isRepeat: false),
-            .keyUp(keyCode: space, flags: control | option),
-            .flagsChanged(keyCode: 58, flags: control | leftControl),
-            .flagsChanged(keyCode: 59, flags: 0),
-        ]) == [passed(), passed(), swallowed(.hotkeyDown), swallowed(.hotkeyUp), passed(), passed()])
-    }
-
-    @Test func autoRepeatWhileHeldIsSwallowedWithoutPressingAgain() {
-        #expect(run(controlOptionSpace, [
-            .keyDown(keyCode: space, flags: control | option, isRepeat: false),
-            .keyDown(keyCode: space, flags: control | option, isRepeat: true),
-            .keyDown(keyCode: space, flags: control | option, isRepeat: true),
-            .keyUp(keyCode: space, flags: control | option),
-        ]) == [swallowed(.hotkeyDown), swallowed(), swallowed(), swallowed(.hotkeyUp)])
-    }
-
-    @Test func lettingGoOfAModifierFirstEndsThePressAndKeepsSwallowingTheKey() {
-        #expect(run(controlOptionSpace, [
-            .keyDown(keyCode: space, flags: control | option, isRepeat: false),
-            .flagsChanged(keyCode: 58, flags: control | leftControl),
-            .keyDown(keyCode: space, flags: control, isRepeat: true),
-            .keyUp(keyCode: space, flags: control),
-            .keyDown(keyCode: space, flags: 0, isRepeat: false),
-        ]) == [swallowed(.hotkeyDown), passed(.hotkeyUp), swallowed(), swallowed(), passed(.otherKeyDown)])
-    }
-
-    @Test func aMissedReleaseDoesNotStopTheNextPress() {
-        #expect(run(controlOptionSpace, [
-            .keyDown(keyCode: space, flags: control | option, isRepeat: false),
-            .flagsChanged(keyCode: 59, flags: option | leftOption),
-            .keyDown(keyCode: space, flags: control | option, isRepeat: false),
-        ]) == [swallowed(.hotkeyDown), passed(.hotkeyUp), swallowed(.hotkeyDown)])
-    }
-
-    @Test func doubleTapWhileTheModifiersStayDown() {
-        #expect(run(controlOptionSpace, [
-            .keyDown(keyCode: space, flags: control | option, isRepeat: false),
-            .keyUp(keyCode: space, flags: control | option),
-            .keyDown(keyCode: space, flags: control | option, isRepeat: false),
-            .keyUp(keyCode: space, flags: control | option),
-        ]) == [swallowed(.hotkeyDown), swallowed(.hotkeyUp), swallowed(.hotkeyDown), swallowed(.hotkeyUp)])
-    }
-
-    @Test func addingAModifierWhileHeldKeepsThePress() {
-        #expect(run(controlOptionSpace, [
-            .keyDown(keyCode: space, flags: control | option, isRepeat: false),
-            .flagsChanged(keyCode: 56, flags: control | option | shift),
-            .keyUp(keyCode: space, flags: control | option | shift),
-        ]) == [swallowed(.hotkeyDown), passed(), swallowed(.hotkeyUp)])
-    }
-
-    @Test func theKeyWithOtherModifiersIsTypedNormally() {
-        #expect(run(controlOptionSpace, [
-            .keyDown(keyCode: space, flags: 0, isRepeat: false),
-            .keyUp(keyCode: space, flags: 0),
-            .keyDown(keyCode: space, flags: control | option | command, isRepeat: false),
-            .keyDown(keyCode: space, flags: control, isRepeat: false),
-        ]) == [passed(.otherKeyDown), passed(), passed(.otherKeyDown), passed(.otherKeyDown)])
-    }
-
-    @Test func anotherKeyWhileHeldPassesThroughAsAnotherKey() {
-        #expect(run(controlOptionSpace, [
-            .keyDown(keyCode: space, flags: control | option, isRepeat: false),
-            .keyDown(keyCode: letterD, flags: control | option, isRepeat: false),
-            .keyUp(keyCode: letterD, flags: control | option),
-        ]) == [swallowed(.hotkeyDown), passed(.otherKeyDown), passed()])
-    }
-
-    @Test func fnAddedByMacOSToArrowKeysDoesNotMatter() throws {
-        let shortcut = DictationShortcut.combination(try combination(126, [.command, .option]))
-        #expect(run(shortcut, [
-            .keyDown(keyCode: 126, flags: command | option | 0x80_0000 | 0x20_0000, isRepeat: false),
-        ]) == [swallowed(.hotkeyDown)])
-    }
-
-    @Test func clearingTheShortcutStopsMatching() {
-        var matcher = ShortcutMatcher(shortcut: controlOptionSpace)
-        matcher.shortcut = nil
-        #expect(matcher.handle(.keyDown(keyCode: space, flags: control | option, isRepeat: false)) == passed())
+    @Test func aCombinationIsLeftToTheSystemHotKey() throws {
+        let matcher = ShortcutMatcher(modifierKey: DictationShortcut.combination(try combination(space, [.control, .option])).modifierKey)
+        #expect(matcher.handle(.keyDown(keyCode: space, flags: control | option, isRepeat: false)) == nil)
+        #expect(matcher.handle(.flagsChanged(keyCode: 61, flags: option | rightOption)) == nil)
     }
 }
 
@@ -303,23 +210,23 @@ struct DictationSettingsTests {
 @MainActor struct HotkeyTapThreadTests {
     /// macOS calls the tap on the monitor's own thread, never the main one. Builds the key event without posting it.
     @Test(.timeLimit(.minutes(1))) func theTapReceivesKeysOffTheMainThreadAndReportsOnMain() async throws {
-        let shortcut = DictationShortcut.combination(try combination(space, [.control, .option]))
         let received = AsyncStream.makeStream(of: (DictationEvent, Bool).self)
-        let tap = Tap(matcher: ShortcutMatcher(shortcut: shortcut)) { event in
+        let tap = Tap(matcher: ShortcutMatcher(modifierKey: .rightCommand)) { event in
             received.continuation.yield((event, Thread.isMainThread))
         }
-        let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: space, keyDown: true))
-        event.flags = CGEventFlags(rawValue: control | option)
+        let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 54, keyDown: true))
+        event.type = .flagsChanged
+        event.flags = CGEventFlags(rawValue: command | 0x10)
         let userInfo = Unmanaged.passUnretained(tap).toOpaque()
 
-        let swallowed = await withCheckedContinuation { continuation in
+        let passedOn = await withCheckedContinuation { continuation in
             Thread {
-                let result = receiveTapEvent(proxy: OpaquePointer(bitPattern: 1)!, type: .keyDown, event: event, userInfo: userInfo)
-                continuation.resume(returning: result == nil)
+                let result = receiveTapEvent(proxy: OpaquePointer(bitPattern: 1)!, type: .flagsChanged, event: event, userInfo: userInfo)
+                continuation.resume(returning: result != nil)
             }.start()
         }
 
-        #expect(swallowed)
+        #expect(passedOn)
         var iterator = received.stream.makeAsyncIterator()
         let (dictationEvent, onMain) = try #require(await iterator.next())
         #expect(dictationEvent == .hotkeyDown)
