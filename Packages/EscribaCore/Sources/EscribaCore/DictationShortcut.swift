@@ -187,4 +187,13 @@ public struct DictationSettings {
             defaults.removeObject(forKey: Self.legacyHotkeyKey)
         }
     }
+
+    /// On unless turned off: the sounds are the only feedback that doesn't need the user to look away from where
+    /// they're typing.
+    public var playsSounds: Bool {
+        get { defaults.object(forKey: Self.playsSoundsKey) as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: Self.playsSoundsKey) }
+    }
+
+    static let playsSoundsKey = "dictation.playsSounds"
 }

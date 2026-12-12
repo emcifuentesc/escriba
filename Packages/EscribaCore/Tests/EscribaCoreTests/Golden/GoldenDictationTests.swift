@@ -76,6 +76,37 @@ extension Golden {
             }
         }
 
+        /// The start sound plays just before the microphone opens, so its tail can land in the recording. Mixed whole
+        /// into the first samples at the volume it plays at, louder than it reaches the microphone through the
+        /// speakers, it neither changes the transcription of speech nor is transcribed on its own over silence.
+        @Test func theStartSoundIsNotTranscribed() async throws {
+            let fixture = try GoldenAudio.fixture("dictation-en")
+            let speech = try await Self.samples(of: fixture)
+            let transcriber = try await GoldenAudio.transcriber()
+            let sound = try await AudioDecoder.decode(SystemDictationSounds.url(of: .start)).samples
+            let silence = (0..<32_000).map { _ in Float.random(in: -0.001...0.001) }
+
+            for volume in [SystemDictationSounds.volume, 1] {
+                let start = sound.map { $0 * volume }
+                let spoken = try await transcriber.transcribe(Self.mixing(start, into: speech), language: .english).text
+                let alone = try await transcriber.transcribe(Self.mixing(start, into: silence), language: .english).text
+                let wer = WordErrorRate(reference: fixture.text, hypothesis: spoken)
+                print("Start sound at volume \(volume): speech \(wer), silence \"\(alone)\"")
+                if volume == SystemDictationSounds.volume {
+                    #expect(wer.rate <= fixture.maxWER, "\(wer)")
+                    #expect(alone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "transcribed \"\(alone)\"")
+                }
+            }
+        }
+
+        private static func mixing(_ sound: [Float], into samples: [Float]) -> [Float] {
+            var mixed = samples
+            for (index, sample) in sound.prefix(samples.count).enumerated() {
+                mixed[index] += sample
+            }
+            return mixed
+        }
+
         /// Spanish dictated with the Active Language set to Spanish and to Auto both come out as the Spanish spoken.
         @Test(arguments: [Language.spanish, .auto])
         func spanishComesOutSpanish(activeLanguage: Language) async throws {
@@ -111,7 +142,8 @@ extension Golden {
             return samples
         }
 
-        /// The inserter writes to a private pasteboard and never pastes, so nothing reaches the frontmost app.
+        /// The inserter writes to a private pasteboard and never pastes, so nothing reaches the frontmost app. The real
+        /// sounds play, quietly, so their cost counts against the 150 ms.
         private static func runner(
             dictating samples: [Float],
             with transcriber: CohereMetalTranscriber,
@@ -125,6 +157,7 @@ extension Golden {
                 capture: capture,
                 inserter: inserter,
                 indicator: FakeIndicator(),
+                sounds: SystemDictationSounds(isEnabled: true),
                 transcriber: { transcriber },
                 activeLanguage: { .english },
                 activity: activity

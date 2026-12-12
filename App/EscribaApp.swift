@@ -166,6 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         language.start()
         dictation.refresh()
         WindowSnapshots.startIfRequested()
+        dictation.simulateIfRequested()
         // `-RecoverInterruptedLiveSession YES` at launch recovers the newest, so a trial run can drive it without clicking.
         if let newest = liveSession.offerRecovery(), UserDefaults.standard.bool(forKey: "RecoverInterruptedLiveSession") {
             liveSession.recover(newest)

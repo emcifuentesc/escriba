@@ -1,6 +1,7 @@
 import AppKit
 import EscribaCore
 import Observation
+import os
 import SwiftUI
 
 /// Wires **Dictation** into the app: the hotkey tap, the microphone, the indicator, and the loaded model.
@@ -10,6 +11,13 @@ final class DictationFeature {
         didSet {
             settings.shortcut = shortcut
             monitor.shortcut = shortcut
+        }
+    }
+
+    var playsSounds: Bool {
+        didSet {
+            settings.playsSounds = playsSounds
+            sounds.isEnabled = playsSounds
         }
     }
 
@@ -23,6 +31,8 @@ final class DictationFeature {
     @ObservationIgnored private let model: ModelState
     @ObservationIgnored private var runner: DictationRunner!
     @ObservationIgnored private var monitor: HotkeyMonitor!
+    @ObservationIgnored private let sounds: SystemDictationSounds
+    @ObservationIgnored private let simulated: SimulatedCapture?
 
     /// The latest inserted Dictations, newest first.
     var history: [String] { runner.history.entries }
@@ -31,18 +41,50 @@ final class DictationFeature {
         self.permissions = permissions
         self.model = model
         shortcut = settings.shortcut
+        playsSounds = settings.playsSounds
+        sounds = SystemDictationSounds(isEnabled: settings.playsSounds)
+        let simulated = Self.simulatedRecording.map { _ in SimulatedCapture() }
+        self.simulated = simulated
         runner = DictationRunner(
-            capture: MicrophoneCapture(),
-            inserter: PasteboardTextInserter(),
+            capture: simulated ?? MicrophoneCapture(),
+            inserter: simulated == nil ? PasteboardTextInserter() : LoggingTextInserter(),
             indicator: ListeningIndicator(),
+            sounds: sounds,
             transcriber: { [unowned self] in
-                self.permissions.missingPermissions(for: .dictation).isEmpty ? self.model.transcriber : nil
+                // A simulated Dictation neither records nor pastes, so it needs neither permission.
+                self.permissions.missingPermissions(for: .dictation).isEmpty || simulated != nil ? self.model.transcriber : nil
             },
             activeLanguage: { language.active.language },
             activity: activity
         )
         monitor = HotkeyMonitor(shortcut: shortcut) { [unowned self] event in
             runner.handle(event)
+        }
+    }
+
+    static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "dictation")
+
+    /// `-SimulateDictation <audio file>` at launch: once the model is loaded, holds the shortcut for the file's length
+    /// through the real controller, sounds and menu bar, "records" the file, and logs the text instead of pasting it.
+    /// A trial run can dictate without pressing a key, using the microphone, or typing into another app.
+    private static let simulatedRecording = UserDefaults.standard.string(forKey: "SimulateDictation").map { URL(filePath: $0) }
+
+    func simulateIfRequested() {
+        guard let simulated, let url = Self.simulatedRecording else { return }
+        Task {
+            do {
+                simulated.recording = try await AudioDecoder.decode(url).samples
+            } catch {
+                Self.log.error("Simulated Dictation: can't read \(url.path, privacy: .public): \(error, privacy: .public)")
+                return
+            }
+            while model.transcriber == nil { try? await Task.sleep(for: .milliseconds(200)) }
+            try? await Task.sleep(for: .seconds(2))
+            let hold = Duration.seconds(Double(simulated.recording.count) / AudioTrack.sampleRate)
+            Self.log.info("Simulated Dictation: holding for \(hold, privacy: .public)")
+            runner.handle(.hotkeyDown)
+            try? await Task.sleep(for: hold)
+            runner.handle(.hotkeyUp)
         }
     }
 
@@ -53,11 +95,30 @@ final class DictationFeature {
     }
 }
 
+/// Stands in for the microphone during a simulated Dictation.
+private final class SimulatedCapture: AudioCapture {
+    var recording: [Float] = []
+
+    func start() throws {}
+
+    func stop() -> [Float] {
+        recording
+    }
+}
+
+/// Stands in for pasting during a simulated Dictation.
+private struct LoggingTextInserter: TextInserter {
+    func insert(_ text: String) {
+        DictationFeature.log.info("Simulated Dictation: inserted \(text, privacy: .public)")
+    }
+}
+
 struct DictationSettingsSection: View {
     @Environment(DictationFeature.self) private var dictation
     @Environment(LanguageFeature.self) private var language
 
     var body: some View {
+        @Bindable var dictation = dictation
         Section("Dictation") {
             ShortcutField(
                 label: "Hold to dictate",
@@ -69,6 +130,10 @@ struct DictationSettingsSection: View {
                 onReset: { dictation.shortcut = .default }
             )
             Text("Hold the shortcut while you speak, then let go to type the text where your cursor is. Double-tap it to keep listening without holding, and tap once more to finish. It can be a modifier key on its own, like Right ⌥ or fn, or a key with ⌘, ⌃ or ⌥, like ⌃⌥Space.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Toggle("Play sounds", isOn: $dictation.playsSounds)
+            Text("A quiet tink when listening starts, a pop when it stops, and a low tone if Dictation fails.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

@@ -29,8 +29,18 @@ public enum DictationIndicatorStyle: Equatable, Sendable {
     case locked
 }
 
+/// The short sounds that tell the user, without looking, when listening starts and ends.
+public enum DictationSound: Hashable, CaseIterable, Sendable {
+    case start
+    case stop
+    case failed
+}
+
 /// Side effects the controller asks its host to perform, in order.
 public enum DictationEffect: Equatable, Sendable {
+    /// Comes before `startCapture` so the sound is under way, and after `stopCaptureAndTranscribe` so the
+    /// microphone has already stopped.
+    case play(DictationSound)
     case startCapture
     case showIndicator(DictationIndicatorStyle)
     case hideIndicator
@@ -57,28 +67,28 @@ public struct DictationController: Sendable {
         switch (state, event) {
         case (.idle, .hotkeyDown):
             state = .holding(since: now)
-            return [.showIndicator(.holding), .startCapture]
+            return [.showIndicator(.holding), .play(.start), .startCapture]
 
         case (.holding(let pressed), .hotkeyUp) where now - pressed < Self.longestTap:
             state = .tapped(at: now)
             return [.startTapWindow]
         case (.holding, .hotkeyUp), (.locked, .hotkeyDown):
             state = .transcribing
-            return [.hideIndicator, .stopCaptureAndTranscribe]
+            return [.hideIndicator, .stopCaptureAndTranscribe, .play(.stop)]
 
         case (.tapped(let released), .hotkeyDown) where now - released <= Self.doubleTapGap:
             state = .locked
             return [.showIndicator(.locked)]
         case (.tapped, .hotkeyDown):
             state = .holding(since: now)
-            return [.cancelCapture, .showIndicator(.holding), .startCapture]
+            return [.cancelCapture, .showIndicator(.holding), .play(.start), .startCapture]
 
         case (.holding, .otherKeyDown), (.tapped, .otherKeyDown), (.tapped, .tapWindowElapsed):
             state = .idle
             return [.hideIndicator, .cancelCapture]
         case (.holding, .captureFailed), (.tapped, .captureFailed), (.locked, .captureFailed):
             state = .idle
-            return [.hideIndicator]
+            return [.hideIndicator, .play(.failed)]
 
         case (.transcribing, .transcribed(let text)):
             state = .idle
@@ -86,7 +96,7 @@ public struct DictationController: Sendable {
             return trimmed.isEmpty ? [] : [.insert(trimmed)]
         case (.transcribing, .transcriptionFailed):
             state = .idle
-            return []
+            return [.play(.failed)]
 
         default:
             return []

@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Testing
 @testable import EscribaCore
 
@@ -124,6 +125,47 @@ struct DictationRunnerTests {
 
         #expect(!indicator.isVisible)
         #expect(runner.controller.state == .idle)
+    }
+
+    @Test func theStartSoundPlaysBeforeTheMicrophoneOpensAndTheStopSoundAfterItCloses() async {
+        let sounds = FakeSounds(capture: capture)
+        let runner = DictationRunner(
+            capture: capture,
+            inserter: inserter,
+            indicator: indicator,
+            sounds: sounds,
+            transcriber: { [transcriber] in transcriber },
+            activeLanguage: { .english },
+            now: { [clock] in clock.now }
+        )
+        capture.recording = Array(repeating: 0.1, count: 16_000)
+
+        press(runner)
+        await runner.waitForTranscription()
+
+        #expect(sounds.played.map(\.sound) == [.start, .stop])
+        #expect(sounds.played.allSatisfy { !$0.whileRecording })
+    }
+
+    @Test(arguments: [true, false])
+    func aFailureSoundsOnce(microphoneFails: Bool) async {
+        let sounds = FakeSounds(capture: capture)
+        let runner = DictationRunner(
+            capture: capture,
+            inserter: inserter,
+            indicator: indicator,
+            sounds: sounds,
+            transcriber: { FakeTranscriber(text: nil) },
+            activeLanguage: { .english },
+            now: { [clock] in clock.now }
+        )
+        capture.failsToStart = microphoneFails
+        capture.recording = Array(repeating: 0.1, count: 16_000)
+
+        press(runner)
+        await runner.waitForTranscription()
+
+        #expect(sounds.played.map(\.sound) == (microphoneFails ? [.start, .failed] : [.start, .stop, .failed]))
     }
 
     @Test func transcriptionErrorInsertsNothing() async {
@@ -310,6 +352,21 @@ final class RecordingInserter: TextInserter {
     }
 }
 
+/// Remembers each sound and whether the microphone was open when it played.
+@MainActor
+final class FakeSounds: DictationSounds {
+    private let capture: FakeCapture
+    private(set) var played: [(sound: DictationSound, whileRecording: Bool)] = []
+
+    init(capture: FakeCapture) {
+        self.capture = capture
+    }
+
+    func play(_ sound: DictationSound) {
+        played.append((sound, capture.isRecording))
+    }
+}
+
 @MainActor
 final class FakeIndicator: DictationIndicator {
     private(set) var style: DictationIndicatorStyle?
@@ -354,4 +411,14 @@ actor FakeTranscriber: Transcriber {
 
     func startKeepingWarm() { warmth.append(.start) }
     func stopKeepingWarm() { warmth.append(.stop) }
+}
+
+struct SystemDictationSoundsTests {
+    @Test(arguments: DictationSound.allCases)
+    func eachSoundLoadsAndPlays(sound: DictationSound) throws {
+        let player = try AVAudioPlayer(contentsOf: SystemDictationSounds.url(of: sound))
+        player.volume = 0
+        #expect(player.play())
+        player.stop()
+    }
 }

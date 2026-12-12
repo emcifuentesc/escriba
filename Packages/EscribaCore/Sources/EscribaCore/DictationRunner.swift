@@ -9,6 +9,12 @@ public protocol DictationIndicator {
     func hide()
 }
 
+/// Plays the **Dictation** sounds; the user can turn them off in Settings.
+@MainActor
+public protocol DictationSounds {
+    func play(_ sound: DictationSound)
+}
+
 /// Feeds events to a `DictationController` and carries out the effects it asks for.
 @MainActor @Observable
 public final class DictationRunner {
@@ -23,6 +29,7 @@ public final class DictationRunner {
     @ObservationIgnored private let capture: any AudioCapture
     @ObservationIgnored private let inserter: any TextInserter
     @ObservationIgnored private let indicator: any DictationIndicator
+    @ObservationIgnored private let sounds: (any DictationSounds)?
     @ObservationIgnored private let transcriber: @MainActor () -> (any Transcriber)?
     @ObservationIgnored private let activeLanguage: @MainActor () -> Language
     @ObservationIgnored private let now: @MainActor () -> ContinuousClock.Instant
@@ -38,6 +45,7 @@ public final class DictationRunner {
         capture: any AudioCapture,
         inserter: any TextInserter,
         indicator: any DictationIndicator,
+        sounds: (any DictationSounds)? = nil,
         transcriber: @escaping @MainActor () -> (any Transcriber)?,
         activeLanguage: @escaping @MainActor () -> Language,
         now: @escaping @MainActor () -> ContinuousClock.Instant = { .now },
@@ -46,6 +54,7 @@ public final class DictationRunner {
         self.capture = capture
         self.inserter = inserter
         self.indicator = indicator
+        self.sounds = sounds
         self.transcriber = transcriber
         self.activeLanguage = activeLanguage
         self.now = now
@@ -78,6 +87,8 @@ public final class DictationRunner {
 
     private func perform(_ effect: DictationEffect) {
         switch effect {
+        case .play(let sound):
+            sounds?.play(sound)
         case .startCapture:
             do {
                 try capture.start()
