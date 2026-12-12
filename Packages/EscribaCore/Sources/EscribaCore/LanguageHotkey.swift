@@ -1,36 +1,26 @@
 import Carbon.HIToolbox
 import Foundation
 
-/// The key combination that cycles the **Active Language** through the **Language Set**.
-public enum LanguageHotkey: String, CaseIterable, Sendable {
-    case controlOptionL
-    case controlOptionK
-    case controlShiftL
-    case controlOptionCommandL
-
-    public static let `default`: LanguageHotkey = .controlOptionL
-
-    var keyCode: UInt32 {
-        switch self {
-        case .controlOptionL, .controlShiftL, .controlOptionCommandL: UInt32(kVK_ANSI_L)
-        case .controlOptionK: UInt32(kVK_ANSI_K)
-        }
-    }
+extension KeyCombination {
+    /// Control-Option-L cycles the **Active Language** through the **Language Set** until the user records another.
+    public static let languageCycleDefault = try! KeyCombination(keyCode: UInt16(kVK_ANSI_L), modifiers: [.control, .option])
 
     var carbonModifiers: UInt32 {
-        switch self {
-        case .controlOptionL, .controlOptionK: UInt32(controlKey | optionKey)
-        case .controlShiftL: UInt32(controlKey | shiftKey)
-        case .controlOptionCommandL: UInt32(controlKey | optionKey | cmdKey)
-        }
+        var carbon = 0
+        if modifiers.contains(.control) { carbon |= controlKey }
+        if modifiers.contains(.option) { carbon |= optionKey }
+        if modifiers.contains(.shift) { carbon |= shiftKey }
+        if modifiers.contains(.command) { carbon |= cmdKey }
+        return UInt32(carbon)
     }
 }
 
-/// Registers a system-wide hot key. Unlike the Dictation key's event tap, it consumes the keystroke and needs no
-/// Accessibility access.
+/// Registers a system-wide hot key. Unlike the Dictation shortcut's event tap, it consumes the keystroke and needs
+/// no Accessibility access.
 @MainActor
 public final class LanguageHotkeyMonitor {
-    public var hotkey: LanguageHotkey {
+    /// Nil unregisters it, while a new shortcut is recorded in Settings.
+    public var shortcut: KeyCombination? {
         didSet { register() }
     }
 
@@ -38,8 +28,8 @@ public final class LanguageHotkeyMonitor {
     private var handler: EventHandlerRef?
     private var registration: EventHotKeyRef?
 
-    public init(hotkey: LanguageHotkey, onPress: @escaping @MainActor () -> Void) {
-        self.hotkey = hotkey
+    public init(shortcut: KeyCombination?, onPress: @escaping @MainActor () -> Void) {
+        self.shortcut = shortcut
         self.onPress = onPress
     }
 
@@ -70,11 +60,11 @@ public final class LanguageHotkeyMonitor {
     private func register() -> Bool {
         if let registration { UnregisterEventHotKey(registration) }
         registration = nil
-        guard handler != nil else { return false }
+        guard handler != nil, let shortcut else { return false }
         let id = EventHotKeyID(signature: OSType(0x4553_4C47), id: 1)
         let status = RegisterEventHotKey(
-            hotkey.keyCode,
-            hotkey.carbonModifiers,
+            UInt32(shortcut.keyCode),
+            shortcut.carbonModifiers,
             id,
             GetApplicationEventTarget(),
             0,

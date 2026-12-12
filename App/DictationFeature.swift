@@ -13,6 +13,11 @@ final class DictationFeature {
         }
     }
 
+    /// While Settings records a shortcut, the current one stops dictating.
+    var isRecordingShortcut = false {
+        didSet { monitor.shortcut = isRecordingShortcut ? nil : shortcut }
+    }
+
     @ObservationIgnored private let settings = DictationSettings()
     @ObservationIgnored private let permissions: PermissionCenter
     @ObservationIgnored private let model: ModelState
@@ -50,16 +55,20 @@ final class DictationFeature {
 
 struct DictationSettingsSection: View {
     @Environment(DictationFeature.self) private var dictation
+    @Environment(LanguageFeature.self) private var language
 
     var body: some View {
-        @Bindable var dictation = dictation
         Section("Dictation") {
-            Picker("Hold to dictate", selection: $dictation.shortcut) {
-                ForEach(ModifierKey.allCases, id: \.self) { key in
-                    Text(key.title).tag(DictationShortcut.modifierKey(key))
-                }
-            }
-            Text("Hold the key while you speak, then let go to type the text where your cursor is. Double-tap it to keep listening without holding, and tap once more to finish.")
+            ShortcutField(
+                label: "Hold to dictate",
+                title: dictation.shortcut.title,
+                isDefault: dictation.shortcut == .default,
+                allowsModifierKey: true,
+                taken: [language.shortcut: "switch the language"],
+                onRecord: { dictation.shortcut = $0 },
+                onReset: { dictation.shortcut = .default }
+            )
+            Text("Hold the shortcut while you speak, then let go to type the text where your cursor is. Double-tap it to keep listening without holding, and tap once more to finish. It can be a modifier key on its own, like Right ⌥ or fn, or a key with ⌘, ⌃ or ⌥, like ⌃⌥Space.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

@@ -10,11 +10,16 @@ final class LanguageFeature {
         didSet { settings.active = active }
     }
 
-    var hotkey: LanguageHotkey {
+    var shortcut: KeyCombination {
         didSet {
-            settings.hotkey = hotkey
-            monitor.hotkey = hotkey
+            settings.shortcut = shortcut
+            monitor.shortcut = shortcut
         }
+    }
+
+    /// While Settings records a shortcut, the current one stops switching the language.
+    var isRecordingShortcut = false {
+        didSet { monitor.shortcut = isRecordingShortcut ? nil : shortcut }
     }
 
     @ObservationIgnored private let settings = LanguageSettings()
@@ -24,8 +29,8 @@ final class LanguageFeature {
 
     init() {
         active = settings.active
-        hotkey = settings.hotkey
-        monitor = LanguageHotkeyMonitor(hotkey: hotkey) { [unowned self] in
+        shortcut = settings.shortcut
+        monitor = LanguageHotkeyMonitor(shortcut: shortcut) { [unowned self] in
             cycle()
         }
     }
@@ -33,7 +38,7 @@ final class LanguageFeature {
     func start() {
         if !monitor.start() {
             Logger(subsystem: "com.emcifuentesc.Escriba", category: "language")
-                .error("The language shortcut \(self.hotkey.title, privacy: .public) is taken by another app")
+                .error("The language shortcut \(self.shortcut.title, privacy: .public) is taken by another app")
         }
     }
 
@@ -70,17 +75,6 @@ extension Language {
     }
 }
 
-extension LanguageHotkey {
-    var title: String {
-        switch self {
-        case .controlOptionL: "⌃⌥L"
-        case .controlOptionK: "⌃⌥K"
-        case .controlShiftL: "⌃⇧L"
-        case .controlOptionCommandL: "⌃⌥⌘L"
-        }
-    }
-}
-
 struct MenuBarLabel: View {
     @Environment(LanguageFeature.self) private var language
 
@@ -110,9 +104,9 @@ struct ActiveLanguagePicker: View {
 
 struct LanguageSettingsSection: View {
     @Environment(LanguageFeature.self) private var language
+    @Environment(DictationFeature.self) private var dictation
 
     var body: some View {
-        @Bindable var language = language
         Section("Dictation Languages") {
             ForEach(Language.allCases, id: \.self) { member in
                 let included = language.active.set.contains(member)
@@ -122,11 +116,15 @@ struct LanguageSettingsSection: View {
                 ))
                 .disabled(included && language.active.set.members.count == 1)
             }
-            Picker("Switch language", selection: $language.hotkey) {
-                ForEach(LanguageHotkey.allCases, id: \.self) { hotkey in
-                    Text(hotkey.title).tag(hotkey)
-                }
-            }
+            ShortcutField(
+                label: "Switch language",
+                title: language.shortcut.title,
+                isDefault: language.shortcut == .languageCycleDefault,
+                allowsModifierKey: false,
+                taken: dictation.shortcut.combination.map { [$0: "dictate"] } ?? [:],
+                onRecord: { if let combination = $0.combination { language.shortcut = combination } },
+                onReset: { language.shortcut = .languageCycleDefault }
+            )
             Text("Dictation uses the Active Language shown in the menu bar. The shortcut cycles through the languages you turn on here. Auto lets the model detect the language.")
                 .font(.caption)
                 .foregroundStyle(.secondary)

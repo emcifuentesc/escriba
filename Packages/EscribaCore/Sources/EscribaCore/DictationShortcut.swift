@@ -7,6 +7,10 @@ public enum DictationShortcut: Hashable, Sendable, Codable {
 
     public static let `default` = DictationShortcut.modifierKey(.rightOption)
 
+    public var combination: KeyCombination? {
+        if case .combination(let combination) = self { combination } else { nil }
+    }
+
     /// "Right ⌥", "fn", "⌃⌥Space".
     @MainActor public var title: String {
         switch self {
