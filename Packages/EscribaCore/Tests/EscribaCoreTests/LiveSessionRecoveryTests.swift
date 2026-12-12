@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import EscribaCore
 
-@MainActor @Suite struct LiveSessionRecoveryTests {
+@MainActor @Suite(.timeLimit(.minutes(1))) struct LiveSessionRecoveryTests {
     let storeURL = URL.temporaryDirectory.appending(path: "EscribaCoreTests-\(UUID().uuidString)/Library.store")
     static let tracks = [LiveSessionRecording.microphoneTrack, LiveSessionRecording.sourceAppTrack]
 
@@ -140,7 +140,7 @@ import Testing
         #expect(runner.session.state == .finalizing(progress: 0))
         #expect(runner.recovering == interrupted)
         #expect(runner.recording == nil)
-        try await host.waitUntilIdle(runner)
+        await waitUntil { runner.session.state == .idle }
         #expect(host.finalized.map(\.id) == [draft.id])
         #expect(host.folders == [library.folder(for: draft.id)])
         #expect(runner.recovering == nil)
@@ -158,7 +158,7 @@ import Testing
 
         runner.recover(draft, folder: library.folder(for: draft.id))
         runner.recover(draft, folder: library.folder(for: draft.id))
-        try await host.waitUntilIdle(runner)
+        await waitUntil { runner.session.state == .idle }
 
         #expect(host.finalized.count == 1)
     }
@@ -175,7 +175,7 @@ import Testing
             host.quitsMidFinalize = true
             let runner = LiveSessionRunner(host: host)
             runner.recover(draft, folder: library.folder(for: draft.id))
-            try await host.waitUntilIdle(runner)
+            await waitUntil { runner.session.state == .idle }
             #expect(host.finalized.isEmpty)
         }
 
@@ -185,7 +185,7 @@ import Testing
         let host = RecoveryHost(library: relaunched)
         let runner = LiveSessionRunner(host: host)
         runner.recover(interrupted, folder: relaunched.folder(for: interrupted.id))
-        try await host.waitUntilIdle(runner)
+        await waitUntil { runner.session.state == .idle }
 
         #expect(try relaunched.transcripts() == [Self.finalized(draft)])
         #expect(try relaunched.interruptedLiveSessions().isEmpty)
@@ -201,7 +201,7 @@ import Testing
         let runner = LiveSessionRunner(host: host)
 
         runner.recover(draft, folder: library.folder(for: draft.id))
-        try await host.waitUntilIdle(runner)
+        await waitUntil { runner.session.state == .idle }
 
         #expect(host.failures.count == 1)
         #expect(try library.interruptedLiveSessions().map(\.id) == [draft.id])
@@ -239,13 +239,5 @@ private final class RecoveryHost: LiveSessionHost {
         let transcript = LiveSessionRecoveryTests.finalized(recorded)
         try library.save(transcript)
         finalized.append(transcript)
-    }
-
-    func waitUntilIdle(_ runner: LiveSessionRunner) async throws {
-        let started = ContinuousClock.now
-        while runner.session.state != .idle {
-            guard ContinuousClock.now - started < .seconds(5) else { throw CancellationError() }
-            try await Task.sleep(for: .milliseconds(10))
-        }
     }
 }

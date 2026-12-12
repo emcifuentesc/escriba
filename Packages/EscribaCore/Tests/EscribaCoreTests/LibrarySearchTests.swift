@@ -80,22 +80,26 @@ import Testing
     }
 
     /// A few hundred hour-long Transcripts: about 9,000 words each.
-    @Test func searchingThreeHundredHoursStaysInteractive() {
+    static let threeHundredHours = {
         let words = ["reunión", "presupuesto", "año", "canción", "música", "español", "equipo", "mañana", "decisión", "proyecto"]
         var generator = SystemRandomNumberGenerator()
-        let hours = (0..<300).map { n in
+        return (0..<300).map { n in
             Transcript(title: "Reunión \(n)", language: .spanish, speakers: [Speaker(id: 1)], utterances: (0..<900).map { i in
                 let text = (0..<10).map { _ in words.randomElement(using: &generator)! }.joined(separator: " ")
                 return Utterance(speaker: 1, start: Double(i) * 4, end: Double(i) * 4 + 3, text: text, words: [])
             })
         }
-        #expect(search.results(for: LibraryQuery("zanahoria"), in: hours).isEmpty)
+    }()
 
-        let clock = ContinuousClock()
-        var found: [Transcript] = []
-        let elapsed = clock.measure { found = search.results(for: LibraryQuery("reunion 299 decision"), in: hours) }
+    @Test func searchingThreeHundredHoursFindsTheOneTranscript() {
+        #expect(search.results(for: LibraryQuery("zanahoria"), in: Self.threeHundredHours).isEmpty)
+        #expect(search.results(for: LibraryQuery("reunion 299 decision"), in: Self.threeHundredHours).map(\.title) == ["Reunión 299"])
+    }
 
-        #expect(found.map(\.title) == ["Reunión 299"])
+    @Test(.timedLocallyOnly) func searchingThreeHundredHoursStaysInteractive() {
+        let hours = Self.threeHundredHours
+        let elapsed = ContinuousClock().measure { _ = search.results(for: LibraryQuery("reunion 299 decision"), in: hours) }
+
         #expect(elapsed < .milliseconds(500), "searching took \(elapsed)")
     }
 }
