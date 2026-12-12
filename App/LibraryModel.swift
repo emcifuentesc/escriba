@@ -36,6 +36,8 @@ final class LibraryModel {
 
     static let supportedTypes: [UTType] = [.audiovisualContent]
 
+    let summaries = SummaryFeature()
+
     @ObservationIgnored private let model: ModelState
     @ObservationIgnored private let library: Library?
     @ObservationIgnored private let diarizer: FluidAudioDiarizer
@@ -126,12 +128,28 @@ final class LibraryModel {
         }
     }
 
-    /// Keeps a Live Session's Transcript, replacing an earlier version with the same id, and selects it.
+    /// Keeps a Live Session's Transcript, replacing an earlier version with the same id, and selects it. A Transcript
+    /// Finalize just finished is summarized when Settings asks for that and the model can run.
     func keep(_ transcript: Transcript) throws {
         guard let library else { return }
         try library.save(transcript)
         transcripts = try library.transcripts()
         selection = transcript.id
+        if transcript.stage == .finalized, transcript.summary == nil, !transcript.utterances.isEmpty,
+           UserDefaults.standard.bool(forKey: SummaryFeature.automaticKey),
+           summaries.unavailability(for: transcript) == nil {
+            summarize(transcript)
+        }
+    }
+
+    /// Summarizes the Transcript on the Mac and saves the Summary into whatever the Transcript holds by then.
+    func summarize(_ transcript: Transcript) {
+        summaries.summarize(transcript) { [weak self] summary in
+            guard let self, let current = transcripts.first(where: { $0.id == transcript.id }) else { return }
+            var summarized = current
+            summarized.summary = summary
+            replace(current, with: summarized, actionName: "Summarize", undoManager: nil)
+        }
     }
 
     /// Keeps a Live Session's Draft Transcript as it grows. It is selected when it first appears; later Utterances
@@ -239,6 +257,7 @@ final class LibraryModel {
 
     func delete(_ id: Transcript.ID) {
         guard let library else { return }
+        summaries.cancel(id)
         do {
             try library.delete(id)
             transcripts.removeAll { $0.id == id }

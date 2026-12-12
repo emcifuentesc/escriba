@@ -58,7 +58,25 @@ public enum Exporter {
         let paragraphs = transcript.utterances.map { utterance in
             "**\(speakerName(utterance, in: transcript))** [\(clock(utterance.start))]\n\(utterance.text)"
         }
-        return (["# \(transcript.title)"] + paragraphs).joined(separator: "\n\n") + "\n"
+        return (["# \(transcript.title)"] + summaryBlocks(transcript) + paragraphs).joined(separator: "\n\n") + "\n"
+    }
+
+    /// A Summary section ahead of a `## Transcript` heading, or nothing for a Transcript that has no Summary.
+    /// `owner` renders an action item's owner, so Obsidian can link it.
+    static func summaryBlocks(_ transcript: Transcript, owner: (String) -> String = { $0 }) -> [String] {
+        guard let summary = transcript.summary else { return [] }
+        var blocks = ["## Summary"]
+        if !summary.overview.isEmpty { blocks.append(summary.overview) }
+        if !summary.keyPoints.isEmpty {
+            blocks += ["### Key points", summary.keyPoints.map { "- \($0)" }.joined(separator: "\n")]
+        }
+        if !summary.actionItems.isEmpty {
+            let items = summary.actionItems.map { item in
+                "- [ ] \(item.task)" + (item.owner.map { " (\(owner($0)))" } ?? "")
+            }
+            blocks += ["### Action items", items.joined(separator: "\n")]
+        }
+        return blocks + ["## Transcript"]
     }
 
     private static func plainText(_ transcript: Transcript) -> String {
