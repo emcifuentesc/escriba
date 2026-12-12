@@ -272,10 +272,10 @@ struct DictationSettingsTests {
         return defaults
     }
 
-    @Test func defaultsToRightOptionAndRemembers() throws {
+    @Test func defaultsToRightCommandAndRemembers() throws {
         let defaults = try defaults("DictationSettingsTests.remembers")
         let settings = DictationSettings(defaults: defaults)
-        #expect(settings.shortcut == .modifierKey(.rightOption))
+        #expect(settings.shortcut == .modifierKey(.rightCommand))
 
         let shortcut = DictationShortcut.combination(try combination(space, [.control, .option]))
         settings.shortcut = shortcut

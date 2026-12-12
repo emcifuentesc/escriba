@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import os
 import Synchronization
 
 /// Watches every app's key events for the **Dictation** shortcut through an event tap, which needs Accessibility.
@@ -38,6 +39,7 @@ public final class HotkeyMonitor {
             callback: receiveTapEvent,
             userInfo: Unmanaged.passUnretained(tap).toOpaque()
         ) else { return false }
+        hotkeyLog.info("Installed the Dictation shortcut's tap")
         let sendable = SendablePort(port: port)
         tap.port.withLock { $0 = sendable }
         let thread = Thread {
@@ -50,6 +52,8 @@ public final class HotkeyMonitor {
         return true
     }
 }
+
+private let hotkeyLog = Logger(subsystem: "com.emcifuentesc.Escriba", category: "dictation")
 
 /// The tap calls this on its own thread. A closure written inside the `@MainActor` monitor would inherit its isolation,
 /// and Swift traps when it runs off the main thread.
@@ -87,6 +91,7 @@ final class Tap: Sendable {
         case .flagsChanged:
             keyEvent = .flagsChanged(keyCode: keyCode, flags: flags)
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            hotkeyLog.error("The Dictation shortcut's tap was disabled (\(type.rawValue, privacy: .public)); re-enabling it")
             if let port = port.withLock({ $0 }) { CGEvent.tapEnable(tap: port.port, enable: true) }
             return Unmanaged.passUnretained(event)
         default:

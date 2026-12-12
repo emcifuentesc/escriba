@@ -19,7 +19,7 @@ Speech captured after a global shortcut is pressed, transcribed, and inserted as
 _Avoid_: Text-to-speech, TTS (that is the opposite direction and out of scope)
 
 **Dictation Shortcut**:
-What the user holds, or double-taps, to dictate: a modifier key on its own (Right ⌥, fn) or a key held with ⌘, ⌃ or ⌥ (⌃⌥Space). Recorded in Settings. A combination's keystrokes never reach the app being dictated into.
+What the user holds, or double-taps, to dictate: a modifier key on its own (Right ⌘, fn) or a key held with ⌘, ⌃ or ⌥ (⌃⌥Space). Recorded in Settings. A combination's keystrokes never reach the app being dictated into.
 
 **Source App**:
 The single app (Zoom, a browser, Teams…) whose audio a **Live Session** captures as the system track. Other apps' sound is ignored.

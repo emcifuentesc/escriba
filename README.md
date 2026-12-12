@@ -49,9 +49,9 @@ Re-Finalize, in the same or another language, queues a new pass over the audio. 
 
 ## Dictation
 
-Hold Right Option, speak, and let go: the text is pasted at the cursor of the app you're in, and your clipboard is put back afterwards. To dictate without holding the key, double-tap it, speak, and tap it once more to finish. Dictation needs Microphone and Accessibility access and a loaded model.
+Hold Right Command, speak, and let go: the text is pasted at the cursor of the app you're in, and your clipboard is put back afterwards. To dictate without holding the key, double-tap it, speak, and tap it once more to finish. Dictation needs Microphone and Accessibility access and a loaded model.
 
-To change the shortcut, click it in Settings and press the new one. It can be a modifier key on its own, like Right ⌥, Left ⌃ or fn, or a key held with ⌘, ⌃ or ⌥, like ⌃⌥Space. A key with a modifier is never typed into the app you're dictating into. Escape cancels, and the clear button goes back to Right Option.
+To change the shortcut, click it in Settings and press the new one. It can be a modifier key on its own, like Right ⌘, Left ⌃ or fn, or a key held with ⌘, ⌃ or ⌥, like ⌃⌥Space. A key with a modifier is never typed into the app you're dictating into. Escape cancels, and the clear button goes back to Right Command.
 
 While Dictation listens, the menu bar icon becomes a microphone, and while it turns a long Dictation into text, an ellipsis. With Play sounds on in Settings, the default, a quiet tink marks the start, a pop the end, and a low tone a failure. The start sound plays as the microphone opens and is never transcribed.
 

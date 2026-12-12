@@ -5,7 +5,7 @@ public enum DictationShortcut: Hashable, Sendable, Codable {
     case modifierKey(ModifierKey)
     case combination(KeyCombination)
 
-    public static let `default` = DictationShortcut.modifierKey(.rightOption)
+    public static let `default` = DictationShortcut.modifierKey(.rightCommand)
 
     public var combination: KeyCombination? {
         if case .combination(let combination) = self { combination } else { nil }
