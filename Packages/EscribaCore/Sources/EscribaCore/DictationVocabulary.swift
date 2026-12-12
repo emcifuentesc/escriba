@@ -66,13 +66,12 @@ public struct DictationVocabulary: Codable, Equatable, Sendable {
     public var replacements: [Replacement]
     public var commandsEnabled: Bool
 
-    public init(replacements: [Replacement] = [], commandsEnabled: Bool = true) {
+    /// Spoken Commands start off: the model already punctuates, and a word like "period" in ordinary speech would
+    /// otherwise turn into a mark.
+    public init(replacements: [Replacement] = [], commandsEnabled: Bool = false) {
         self.replacements = replacements
         self.commandsEnabled = commandsEnabled
     }
-
-    /// Leaves text as the model wrote it.
-    public static let off = DictationVocabulary(commandsEnabled: false)
 
     /// Turns a **Dictation**'s transcript into the text to insert. Phrases match whole words regardless of case, longest
     /// first, in one pass, so one Replacement's output is never matched again. A Replacement wins over a Spoken

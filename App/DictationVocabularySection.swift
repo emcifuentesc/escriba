@@ -49,6 +49,6 @@ struct DictationVocabularySection: View {
         guard !lists.isEmpty else {
             return "None of your languages has spoken commands yet."
         }
-        return "Say these words for punctuation and line breaks.\n" + lists.joined(separator: "\n")
+        return "When on, these words write punctuation and line breaks instead of themselves.\n" + lists.joined(separator: "\n")
     }
 }

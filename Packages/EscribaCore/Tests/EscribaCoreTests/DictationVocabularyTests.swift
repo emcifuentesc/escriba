@@ -77,22 +77,22 @@ struct DictationVocabularyTests {
         Case("Hola coma hello comma", .auto, "Hola, hello,"),
     ])
     func spokenCommandsWriteTheirTextInTheirLanguage(_ test: Case) {
-        #expect(DictationVocabulary().apply(to: test.transcript, language: test.language) == test.expected)
+        #expect(DictationVocabulary(commandsEnabled: true).apply(to: test.transcript, language: test.language) == test.expected)
     }
 
-    @Test func commandsCanBeTurnedOff() {
-        let vocabulary = DictationVocabulary(commandsEnabled: false)
-        #expect(vocabulary.apply(to: "Hello comma new line world", language: .english) == "Hello comma new line world")
-        #expect(DictationVocabulary.off.apply(to: "Hola punto", language: .spanish) == "Hola punto")
+    @Test func commandsAreOffUnlessTurnedOn() {
+        #expect(!DictationVocabulary().commandsEnabled)
+        #expect(DictationVocabulary().apply(to: "A trial period comma new line", language: .english) == "A trial period comma new line")
+        #expect(DictationVocabulary().apply(to: "A las tres en punto", language: .spanish) == "A las tres en punto")
     }
 
     @Test func aReplacementWinsOverACommandWithTheSameWords() {
-        let vocabulary = DictationVocabulary(replacements: [Replacement(spoken: "period", written: "Period")])
+        let vocabulary = DictationVocabulary(replacements: [Replacement(spoken: "period", written: "Period")], commandsEnabled: true)
         #expect(vocabulary.apply(to: "the period comma ends", language: .english) == "the Period, ends")
     }
 
     @Test func aReplacementIsWrittenAsTypedAtTheStartOfASentence() {
-        let vocabulary = DictationVocabulary(replacements: [Replacement(spoken: "my phone", written: "iPhone")])
+        let vocabulary = DictationVocabulary(replacements: [Replacement(spoken: "my phone", written: "iPhone")], commandsEnabled: true)
         #expect(vocabulary.apply(to: "Done period my phone works", language: .english) == "Done. iPhone works")
     }
 }
@@ -105,7 +105,7 @@ struct DictationVocabularySettingsTests {
         let settings = DictationSettings(defaults: defaults)
         #expect(settings.vocabulary == DictationVocabulary())
 
-        let vocabulary = DictationVocabulary(replacements: [Replacement(spoken: "escriba", written: "Escriba")], commandsEnabled: false)
+        let vocabulary = DictationVocabulary(replacements: [Replacement(spoken: "escriba", written: "Escriba")], commandsEnabled: true)
         settings.vocabulary = vocabulary
         #expect(DictationSettings(defaults: defaults).vocabulary == vocabulary)
 
@@ -142,14 +142,14 @@ struct DictationVocabularyRunnerTests {
     }
 
     @Test func insertsAndRemembersTheTextAfterTheVocabulary() async {
-        let vocabulary = DictationVocabulary(replacements: [Replacement(spoken: "escriba", written: "Escriba")])
+        let vocabulary = DictationVocabulary(replacements: [Replacement(spoken: "escriba", written: "Escriba")], commandsEnabled: true)
         let runner = await dictate(" hola escriba coma qué tal ", in: .spanish, with: vocabulary)
         #expect(inserter.inserted == ["hola Escriba, qué tal"])
         #expect(runner.history.entries == ["hola Escriba, qué tal"])
     }
 
     @Test func keepsATrailingLineBreak() async {
-        _ = await dictate("Sign here new line", in: .english, with: DictationVocabulary())
+        _ = await dictate("Sign here new line", in: .english, with: DictationVocabulary(commandsEnabled: true))
         #expect(inserter.inserted == ["Sign here\n"])
     }
 

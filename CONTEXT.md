@@ -29,7 +29,7 @@ A spoken word or phrase and how to write it ("escriba" → "Escriba"). It matche
 _Avoid_: Custom word, dictionary entry
 
 **Spoken Command**:
-A word said during **Dictation** that writes punctuation or a line break instead ("comma", "new line", "punto"). Each language has its own words; with **Auto**, every language's words apply. The user can turn them off.
+A word said during **Dictation** that writes punctuation or a line break instead ("comma", "new line", "punto"). Each language has its own words; with **Auto**, every language's words apply. They're off until the user turns them on, since the model already punctuates.
 
 **Source App**:
 The single app (Zoom, a browser, Teams…) whose audio a **Live Session** captures as the system track. Other apps' sound is ignored.

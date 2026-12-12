@@ -201,7 +201,7 @@ public struct DictationSettings {
 
     static let playsSoundsKey = "dictation.playsSounds"
 
-    /// Damaged values fall back to an empty vocabulary with Spoken Commands on.
+    /// Damaged values fall back to an empty vocabulary with Spoken Commands off.
     public var vocabulary: DictationVocabulary {
         get {
             defaults.data(forKey: Self.vocabularyKey)

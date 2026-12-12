@@ -54,7 +54,7 @@ public final class DictationRunner {
         sounds: (any DictationSounds)? = nil,
         transcriber: @escaping @MainActor () -> (any Transcriber)?,
         activeLanguage: @escaping @MainActor () -> Language,
-        vocabulary: @escaping @MainActor () -> DictationVocabulary = { .off },
+        vocabulary: @escaping @MainActor () -> DictationVocabulary = { DictationVocabulary() },
         now: @escaping @MainActor () -> ContinuousClock.Instant = { .now },
         activity: InteractiveActivity? = nil
     ) {
