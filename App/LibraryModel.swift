@@ -77,10 +77,11 @@ final class LibraryModel {
         transcribe(panel.urls)
     }
 
-    /// Adds each file to the Queue, in order.
-    func transcribe(_ urls: [URL]) {
-        guard library != nil, !urls.isEmpty else { return }
-        for url in urls {
+    /// Adds each file to the Queue, in order, and returns their Queue items. None when the Library couldn't be opened.
+    @discardableResult
+    func transcribe(_ urls: [URL]) -> [QueueItem.ID] {
+        guard library != nil, !urls.isEmpty else { return [] }
+        let items = urls.map { url in
             queue.enqueue(url.lastPathComponent) { [model, diarizer] report, checkpoint in
                 Self.log.info("Transcribing \(url.lastPathComponent, privacy: .public)")
                 do {
@@ -97,6 +98,7 @@ final class LibraryModel {
             }
         }
         windowRequests += 1
+        return items
     }
 
     private func keepFileTranscription(_ transcript: Transcript) throws {
@@ -263,7 +265,7 @@ final class LibraryModel {
         let panel = NSSavePanel()
         panel.title = "Export \(format.displayName)"
         panel.prompt = "Export"
-        panel.nameFieldStringValue = "\(Self.fileName(for: transcript.title)).\(format.fileExtension)"
+        panel.nameFieldStringValue = Exporter.fileName(for: transcript, format: format)
         panel.allowedContentTypes = UTType(filenameExtension: format.fileExtension).map { [$0] } ?? []
         panel.isExtensionHidden = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -316,15 +318,9 @@ final class LibraryModel {
         alert.buttons[0].keyEquivalent = ""
         return alert.runModal() == .alertFirstButtonReturn
     }
-
-    /// Path separators would make the save panel suggest a folder, so they become dashes.
-    private static func fileName(for title: String) -> String {
-        let name = title.replacing(/[\/:]/, with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? "Transcript" : name
-    }
 }
 
-private struct ModelUnavailable: LocalizedError {
+struct ModelUnavailable: LocalizedError {
     var errorDescription: String? {
         "The speech model isn't available. Check its status in the menu bar, then try again."
     }
