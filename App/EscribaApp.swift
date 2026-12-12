@@ -1,5 +1,6 @@
 import AppKit
 import EscribaCore
+import os
 import Sparkle
 import SwiftUI
 
@@ -169,6 +170,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     library.show(id)
                 }
             }
+        }
+        // `-StartLiveSession <pid or bundle ID>` at launch starts one on that Source App, and
+        // `-StopLiveSessionAfter <seconds>` stops it, so a trial run can drive it without clicking.
+        if let wanted = UserDefaults.standard.string(forKey: "StartLiveSession") {
+            startLiveSession(on: wanted)
+        }
+        let stopAfter = UserDefaults.standard.integer(forKey: "StopLiveSessionAfter")
+        if stopAfter > 0 {
+            Task { [liveSession] in
+                try? await Task.sleep(for: .seconds(stopAfter))
+                liveSession.stop()
+            }
+        }
+    }
+
+    private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "live-session")
+
+    private func startLiveSession(on wanted: String) {
+        guard let app = SourceAppCatalog.running().first(where: { $0.bundleID == wanted || String($0.id) == wanted }) else {
+            library.failure = "No Source App matches \(wanted)."
+            Self.log.error("No Source App matches \(wanted, privacy: .public)")
+            return
+        }
+        do {
+            try liveSession.start(app, language: language.active.language)
+        } catch {
+            library.failure = error.localizedDescription
+            Self.log.error("The Live Session didn't start: \(error.localizedDescription, privacy: .public)")
         }
     }
 

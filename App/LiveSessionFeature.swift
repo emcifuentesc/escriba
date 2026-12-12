@@ -248,14 +248,14 @@ struct LiveSessionMenuBarLabel: View {
             if let until = liveSession.silenceWarningUntil {
                 HStack {
                     Image(systemName: "speaker.slash.fill")
-                    Text(timerInterval: .now...until, countsDown: true)
+                    Text(clock(.seconds(max(0, until.timeIntervalSinceNow).rounded(.up))))
                         .monospacedDigit()
                 }
                 .accessibilityLabel("The silent Live Session is about to stop")
             } else {
                 HStack {
                     Image(systemName: "record.circle.fill")
-                    Text(Date.now.addingTimeInterval(-recorded.timeInterval), style: .timer)
+                    Text(clock(recorded))
                         .monospacedDigit()
                 }
                 .accessibilityLabel("Recording a Live Session")
@@ -263,7 +263,7 @@ struct LiveSessionMenuBarLabel: View {
         case .paused:
             HStack {
                 Image(systemName: "pause.circle.fill")
-                Text(recorded.formatted(.time(pattern: recorded >= .seconds(3600) ? .hourMinuteSecond : .minuteSecond)))
+                Text(clock(recorded))
                     .monospacedDigit()
             }
             .accessibilityLabel("Live Session paused")
@@ -273,6 +273,12 @@ struct LiveSessionMenuBarLabel: View {
                 Text("Finalizing")
             }
         }
+    }
+
+    /// Whole seconds, so the clock never skips one when a tick lands just past half a second.
+    private func clock(_ duration: Duration) -> String {
+        let seconds = Duration.seconds(duration.components.seconds)
+        return seconds.formatted(.time(pattern: seconds >= .seconds(3600) ? .hourMinuteSecond : .minuteSecond))
     }
 }
 

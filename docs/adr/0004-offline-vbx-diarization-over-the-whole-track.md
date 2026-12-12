@@ -12,3 +12,5 @@
 ## Consequences
 
 A Live Session's microphone track will become **Me** without diarization (#16); each track's voices are already kept apart, so only the Source App track needs the diarizer.
+
+FluidAudio embeds a segmentation window every 2 s where pyannote's recipe embeds one every 1 s, so Escriba doubles VBx's Fa (0.07 to 0.14) to give each embedding the evidence the recipe's priors expect. At 0.07 a voice with one 5 s turn in a 30 s recording was merged into the other voice. At 0.16 and above, two long recordings gained an extra Speaker, so raise it further only against the Golden suite.
