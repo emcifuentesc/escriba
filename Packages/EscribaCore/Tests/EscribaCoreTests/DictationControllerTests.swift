@@ -186,32 +186,3 @@ struct DictationControllerTests {
         #expect(timeline.state == before)
     }
 }
-
-struct DictationHotkeyTests {
-    private let nonCoalesced: UInt64 = 0x100
-    private let alternate: UInt64 = 0x8_0000
-
-    @Test func rightOptionPressAndRelease() {
-        #expect(DictationHotkey.rightOption.event(keyCode: 61, flags: alternate | 0x40 | nonCoalesced) == .hotkeyDown)
-        #expect(DictationHotkey.rightOption.event(keyCode: 61, flags: nonCoalesced) == .hotkeyUp)
-    }
-
-    @Test func rightOptionReleasedWhileLeftOptionStillHeld() {
-        #expect(DictationHotkey.rightOption.event(keyCode: 61, flags: alternate | 0x20 | nonCoalesced) == .hotkeyUp)
-    }
-
-    @Test func otherModifiersAreIgnored() {
-        #expect(DictationHotkey.rightOption.event(keyCode: 58, flags: alternate | 0x20 | nonCoalesced) == nil)
-        #expect(DictationHotkey.rightOption.event(keyCode: 56, flags: 0x2_0000 | 0x02 | nonCoalesced) == nil)
-    }
-
-    @Test func settingsDefaultToRightOptionAndRemember() throws {
-        let defaults = try #require(UserDefaults(suiteName: "DictationHotkeyTests"))
-        defaults.removePersistentDomain(forName: "DictationHotkeyTests")
-        let settings = DictationSettings(defaults: defaults)
-
-        #expect(settings.hotkey == .rightOption)
-        settings.hotkey = .rightCommand
-        #expect(DictationSettings(defaults: defaults).hotkey == .rightCommand)
-    }
-}

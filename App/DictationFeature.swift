@@ -6,10 +6,10 @@ import SwiftUI
 /// Wires **Dictation** into the app: the hotkey tap, the microphone, the indicator, and the loaded model.
 @MainActor @Observable
 final class DictationFeature {
-    var hotkey: DictationHotkey {
+    var shortcut: DictationShortcut {
         didSet {
-            settings.hotkey = hotkey
-            monitor.hotkey = hotkey
+            settings.shortcut = shortcut
+            monitor.shortcut = shortcut
         }
     }
 
@@ -25,7 +25,7 @@ final class DictationFeature {
     init(permissions: PermissionCenter, model: ModelState, language: LanguageFeature, activity: InteractiveActivity) {
         self.permissions = permissions
         self.model = model
-        hotkey = settings.hotkey
+        shortcut = settings.shortcut
         runner = DictationRunner(
             capture: MicrophoneCapture(),
             inserter: PasteboardTextInserter(),
@@ -36,7 +36,7 @@ final class DictationFeature {
             activeLanguage: { language.active.language },
             activity: activity
         )
-        monitor = HotkeyMonitor(hotkey: hotkey) { [unowned self] event in
+        monitor = HotkeyMonitor(shortcut: shortcut) { [unowned self] event in
             runner.handle(event)
         }
     }
@@ -54,9 +54,9 @@ struct DictationSettingsSection: View {
     var body: some View {
         @Bindable var dictation = dictation
         Section("Dictation") {
-            Picker("Hold to dictate", selection: $dictation.hotkey) {
-                ForEach(DictationHotkey.allCases, id: \.self) { hotkey in
-                    Text(hotkey.title).tag(hotkey)
+            Picker("Hold to dictate", selection: $dictation.shortcut) {
+                ForEach(ModifierKey.allCases, id: \.self) { key in
+                    Text(key.title).tag(DictationShortcut.modifierKey(key))
                 }
             }
             Text("Hold the key while you speak, then let go to type the text where your cursor is. Double-tap it to keep listening without holding, and tap once more to finish.")
@@ -81,19 +81,6 @@ struct RecentDictationsMenu: View {
                     NSPasteboard.general.setString(text, forType: .string)
                 }
             }
-        }
-    }
-}
-
-extension DictationHotkey {
-    var title: String {
-        switch self {
-        case .rightOption: "Right Option (⌥)"
-        case .leftOption: "Left Option (⌥)"
-        case .rightCommand: "Right Command (⌘)"
-        case .rightControl: "Right Control (⌃)"
-        case .rightShift: "Right Shift (⇧)"
-        case .function: "Fn"
         }
     }
 }
