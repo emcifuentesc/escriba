@@ -29,7 +29,7 @@ Homebrew asks you to trust a third-party tap once before it installs from it.
 
 Or download the .dmg from the [latest release](https://github.com/emcifuentesc/escriba/releases/latest), open it, and drag Escriba to Applications. The app is signed and notarized by Apple.
 
-Escriba updates itself. It checks for a new version once a day, and you can check from "Check for Updates…" in the menu.
+Escriba updates itself. It checks for a new version once a day, and you can check from Settings → Updates.
 
 On first launch Escriba asks for Microphone, System Audio Recording and Accessibility access, and downloads the speech model (about 485 MB). Each feature needs only some of these: File Transcription needs none, Live Sessions need Microphone and System Audio Recording, and Dictation needs Microphone and Accessibility.
 

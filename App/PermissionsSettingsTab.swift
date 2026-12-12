@@ -2,39 +2,29 @@ import AppKit
 import EscribaCore
 import SwiftUI
 
-struct PermissionSetupView: View {
-    static let windowID = "permissions"
-
+/// The Settings tab that asks for what Escriba needs. Opens on its own at first launch.
+struct PermissionsSettingsTab: View {
     let permissions: PermissionCenter
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Set Up Escriba")
-                    .font(.title2.bold())
-                Text("Escriba needs a few permissions to hear and type for you. Everything stays on this Mac.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            ForEach(Permission.allCases, id: \.self) { permission in
-                PermissionRow(permission: permission, status: permissions.status(of: permission)) {
-                    Task { await permissions.request(permission) }
+        Form {
+            Section {
+                ForEach(Permission.allCases, id: \.self) { permission in
+                    PermissionRow(permission: permission, status: permissions.status(of: permission)) {
+                        Task { await permissions.request(permission) }
+                    }
                 }
-            }
-
-            HStack {
-                Spacer()
-                Button("Done") { dismiss() }
-                    .keyboardShortcut(.defaultAction)
+            } footer: {
+                Text("Escriba needs these to hear and type for you. Everything stays on this Mac.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
-        .padding(24)
-        .frame(width: 540)
+        .formStyle(.grouped)
+        .fixedSize(horizontal: false, vertical: true)
         .onAppear {
             permissions.markSetupSeen()
-            NSApp.activate()
+            permissions.refresh()
         }
     }
 }
