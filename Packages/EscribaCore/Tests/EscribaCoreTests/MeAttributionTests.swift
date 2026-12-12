@@ -148,7 +148,7 @@ import Testing
 
     @Test func aDamagedTrackStillFails() async throws {
         let folder = try Self.sessionFolder([(LiveSessionRecording.sourceAppTrack, Self.sourceApp.samples)])
-        try Data("not audio".utf8).write(to: folder.appending(path: LiveSessionRecording.microphoneTrack.fileName))
+        try Data(repeating: 0x2A, count: 4_096).write(to: folder.appending(path: LiveSessionRecording.microphoneTrack.fileName))
 
         await #expect(throws: AudioDecoderError.self) {
             try await LiveSessionFinalizer.tracks(of: Self.recorded, in: folder)
