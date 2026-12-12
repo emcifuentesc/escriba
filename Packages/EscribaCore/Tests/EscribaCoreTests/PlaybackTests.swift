@@ -48,26 +48,34 @@ import Testing
         #expect(WordTimeline([]).word(at: 1) == nil)
     }
 
-    @Test func aTenThousandWordTranscriptIsIndexedAndSearchedQuickly() {
-        let utterances = (0..<500).map { u in
-            let words = (0..<20).map { w in
-                let start = Double(u * 20 + w) * 0.35
-                return TimedWord(text: "palabra", start: start, end: start + 0.3)
-            }
-            return Utterance(speaker: u % 3 + 1, start: words[0].start, end: words[19].end, text: "", words: words)
-        }
+    @Test func aTenThousandWordTranscriptFindsItsWordsFromStartToEnd() {
+        let timeline = WordTimeline(Self.tenThousandWords)
+
+        #expect(timeline.word(at: 0.1) == WordPosition(utterance: 0, word: 0))
+        #expect(timeline.word(at: 1_000 * 0.35 + 0.1) == WordPosition(utterance: 50, word: 0))
+        #expect(timeline.word(at: 9_999 * 0.35 + 0.1) == WordPosition(utterance: 499, word: 19))
+    }
+
+    @Test(.timedLocallyOnly) func aTenThousandWordTranscriptIsIndexedAndSearchedQuickly() {
         let clock = ContinuousClock()
         var timeline: WordTimeline!
-        let built = clock.measure { timeline = WordTimeline(utterances) }
+        let built = clock.measure { timeline = WordTimeline(Self.tenThousandWords) }
         var found = 0
         let searched = clock.measure {
             for step in 0..<35_000 where timeline.word(at: Double(step) * 0.1) != nil { found += 1 }
         }
 
-        #expect(timeline.word(at: 1_000 * 0.35 + 0.1) == WordPosition(utterance: 50, word: 0))
         #expect(found > 0)
         #expect(built < .milliseconds(100))
         #expect(searched < .milliseconds(100))
+    }
+
+    static let tenThousandWords = (0..<500).map { u in
+        let words = (0..<20).map { w in
+            let start = Double(u * 20 + w) * 0.35
+            return TimedWord(text: "palabra", start: start, end: start + 0.3)
+        }
+        return Utterance(speaker: u % 3 + 1, start: words[0].start, end: words[19].end, text: "", words: words)
     }
 }
 

@@ -1,8 +1,11 @@
 import Foundation
+import Observation
 import Testing
 @testable import EscribaCore
 
-@MainActor @Suite struct QueueTests {
+/// Each test waits for the Queue's state or the work's events rather than for a time, so a stalled CI runner only
+/// slows it down. A test that never gets there is stopped by the time limit.
+@MainActor @Suite(.timeLimit(.minutes(1))) struct QueueTests {
     let log = EventLog()
     let delivered = Delivered()
     let activity = InteractiveActivity()
@@ -17,10 +20,10 @@ import Testing
         for name in ["a", "b", "c"] {
             queue.enqueue(name, work: chunks(name, count: 3))
         }
-        try await eventually { queue.items.first?.state != .queued }
+        await waitUntil { queue.items.first?.state != .queued }
         #expect(queue.items.dropFirst().allSatisfy { $0.state == .queued })
 
-        try await eventually { queue.items.allSatisfy { $0.state == .finished } }
+        await waitUntil { queue.items.allSatisfy { $0.state == .finished } }
 
         #expect(delivered.titles == ["a", "b", "c"])
         #expect(await log.events.filter { !$0.contains("chunk") } == ["a start", "a end", "b start", "b end", "c start", "c end"])
@@ -31,7 +34,7 @@ import Testing
         queue.enqueue("a", work: chunks("a", count: 1)) { refinalized.titles.append($0.title) }
         queue.enqueue("b", work: chunks("b", count: 1))
 
-        try await eventually { queue.items.allSatisfy { $0.state == .finished } }
+        await waitUntil { queue.items.allSatisfy { $0.state == .finished } }
 
         #expect(refinalized.titles == ["a"])
         #expect(delivered.titles == ["b"])
@@ -47,23 +50,25 @@ import Testing
         #expect(queue.items.map(\.name) == ["a", "c"])
 
         await gate.open()
-        try await eventually { queue.items.allSatisfy { $0.state == .finished } }
+        await waitUntil { queue.items.allSatisfy { $0.state == .finished } }
         #expect(delivered.titles == ["a", "c"])
         #expect(await !log.events.contains("b start"))
     }
 
     @Test func cancellingTheRunningItemStopsItAtTheNextChunkAndDeliversNothing() async throws {
-        let a = queue.enqueue("a", work: chunks("a", count: 1_000))
+        let pacer = Pacer()
+        let a = queue.enqueue("a", work: chunks("a", count: 1_000, pacedBy: pacer))
         queue.enqueue("b", work: chunks("b", count: 1))
-        try await eventually { await log.events.contains("a chunk 2") }
+        await pacer.allow(2)
+        await log.waitFor("a chunk 2")
 
         queue.cancel(a)
         #expect(queue.items.first?.state == .cancelled)
-        let chunksAtCancel = await log.chunks(of: "a")
+        await pacer.allow(1_000)
 
-        try await eventually { queue.items.map(\.name) == ["b"] && queue.items.first?.state == .finished }
+        await waitUntil { queue.items.map(\.name) == ["b"] && queue.items.first?.state == .finished }
         #expect(delivered.titles == ["b"])
-        #expect(await log.chunks(of: "a") <= chunksAtCancel + 1)
+        #expect(await log.chunks(of: "a") == 2)
         let events = await log.events
         #expect(try #require(events.firstIndex(of: "a end")) < #require(events.firstIndex(of: "b start")))
     }
@@ -72,7 +77,7 @@ import Testing
         queue.enqueue("a") { _, _ in throw Broken() }
         queue.enqueue("b", work: chunks("b", count: 1))
 
-        try await eventually { queue.items.last?.state == .finished }
+        await waitUntil { queue.items.last?.state == .finished }
         #expect(queue.items.first?.state == .failed(message: Broken().localizedDescription))
         #expect(delivered.titles == ["b"])
 
@@ -84,7 +89,7 @@ import Testing
         let queue = Queue(activity: activity) { _ in throw Broken() }
         queue.enqueue("a", work: chunks("a", count: 1))
 
-        try await eventually { queue.items.first?.state == .failed(message: Broken().localizedDescription) }
+        await waitUntil { queue.items.first?.state == .failed(message: Broken().localizedDescription) }
     }
 
     @Test func reportsPhaseAndProgressAndNeverGoesBack() async throws {
@@ -95,80 +100,87 @@ import Testing
             await gate.wait()
             return Transcript(title: "a", language: .auto)
         }
-        try await eventually { report.send != nil }
+        await waitUntil { report.send != nil }
         let send = try #require(report.send)
 
         send(.decoding, 0.5)
-        try await eventually { queue.items.first?.state == .running(phase: .decoding, progress: 0.5) }
+        await waitUntil { queue.items.first?.state == .running(phase: .decoding, progress: 0.5) }
 
         send(.decoding, 0.25)
         send(.finalizing, 0.1)
-        try await eventually { queue.items.first?.state == .running(phase: .finalizing, progress: 0.1) }
+        await waitUntil { queue.items.first?.state == .running(phase: .finalizing, progress: 0.1) }
         send(.preparing, 1)
         await Task.yield()
         #expect(queue.items.first?.state == .running(phase: .finalizing, progress: 0.1))
 
         await gate.open()
-        try await eventually { queue.items.first?.state == .finished }
+        await waitUntil { queue.items.first?.state == .finished }
     }
 
     @Test func aClaimPausesTheRunningItemAtItsNextChunkAndReleasingResumesIt() async throws {
-        queue.enqueue("a", work: chunks("a", count: 200))
-        try await eventually { await log.chunks(of: "a") >= 2 }
+        let pacer = Pacer()
+        queue.enqueue("a", work: chunks("a", count: 5, pacedBy: pacer))
+        await pacer.allow(2)
+        await waitUntil { queue.items.first?.state == .running(phase: .finalizing, progress: 0.4) }
 
         activity.claim(.dictation)
-        try await eventually { if case .paused(.finalizing, _) = queue.items.first?.state { true } else { false } }
-        let chunksAtPause = await log.chunks(of: "a")
+        await pacer.allow(1)
+        await waitUntil { queue.items.first?.state == .paused(phase: .finalizing, progress: 0.4) }
         try await Task.sleep(for: .milliseconds(50))
-        #expect(await log.chunks(of: "a") == chunksAtPause)
+        #expect(await log.chunks(of: "a") == 2)
 
         activity.release(.dictation)
-        try await eventually { await log.chunks(of: "a") > chunksAtPause }
-        #expect({ if case .running = queue.items.first?.state { true } else { false } }())
-        try await eventually { queue.items.first?.state == .finished }
+        await waitUntil { queue.items.first?.state == .running(phase: .finalizing, progress: 0.6) }
+        #expect(await log.chunks(of: "a") == 3)
+        await pacer.allow(2)
+        await waitUntil { queue.items.first?.state == .finished }
         #expect(delivered.titles == ["a"])
     }
 
     @Test func overlappingClaimsHoldTheItemUntilTheLastIsReleased() async throws {
-        queue.enqueue("a", work: chunks("a", count: 200))
-        try await eventually { await log.chunks(of: "a") >= 1 }
+        let pacer = Pacer()
+        queue.enqueue("a", work: chunks("a", count: 5, pacedBy: pacer))
+        await pacer.allow(1)
+        await log.waitFor("a chunk 1")
 
         activity.claim(.liveSession)
         activity.claim(.dictation)
-        try await eventually { if case .paused = queue.items.first?.state { true } else { false } }
-        let chunksAtPause = await log.chunks(of: "a")
+        await pacer.allow(4)
+        await waitUntil { if case .paused = queue.items.first?.state { true } else { false } }
 
         activity.release(.dictation)
         activity.release(.dictation)
         activity.claim(.liveSession)
         try await Task.sleep(for: .milliseconds(50))
-        #expect(await log.chunks(of: "a") == chunksAtPause)
+        #expect(await log.chunks(of: "a") == 1)
         #expect({ if case .paused = queue.items.first?.state { true } else { false } }())
 
         activity.release(.liveSession)
-        try await eventually { queue.items.first?.state == .finished }
+        await waitUntil { queue.items.first?.state == .finished }
     }
 
     @Test func cancellingAPausedItemStopsItWithoutWaitingForTheClaimToEnd() async throws {
-        let a = queue.enqueue("a", work: chunks("a", count: 200))
+        let pacer = Pacer()
+        let a = queue.enqueue("a", work: chunks("a", count: 5, pacedBy: pacer))
         queue.enqueue("b", work: chunks("b", count: 1))
-        try await eventually { await log.chunks(of: "a") >= 1 }
+        await pacer.allow(1)
+        await log.waitFor("a chunk 1")
         activity.claim(.liveSession)
-        try await eventually { if case .paused = queue.items.first?.state { true } else { false } }
-        let chunksAtPause = await log.chunks(of: "a")
+        await pacer.allow(4)
+        await waitUntil { if case .paused = queue.items.first?.state { true } else { false } }
 
         queue.cancel(a)
         #expect(queue.items.first?.state == .cancelled)
-        try await eventually { await log.events.contains("a end") }
-        #expect(queue.items.map(\.name) == ["b"])
-        #expect(await log.chunks(of: "a") == chunksAtPause)
+        await log.waitFor("a end")
+        await waitUntil { queue.items.map(\.name) == ["b"] }
+        #expect(await log.chunks(of: "a") == 1)
 
         try await Task.sleep(for: .milliseconds(50))
         #expect(queue.items.first?.state == .queued)
         #expect(await !log.events.contains("b start"))
 
         activity.release(.liveSession)
-        try await eventually { queue.items.first?.state == .finished }
+        await waitUntil { queue.items.first?.state == .finished }
         #expect(delivered.titles == ["b"])
     }
 
@@ -182,20 +194,20 @@ import Testing
         #expect(await log.events.isEmpty)
 
         activity.release(.dictation)
-        try await eventually { queue.items.allSatisfy { $0.state == .finished } }
+        await waitUntil { queue.items.allSatisfy { $0.state == .finished } }
         #expect(delivered.titles == ["a", "b"])
     }
 
     /// Work that transcribes `count` chunks, awaiting the checkpoint and checking for cancellation between them as
-    /// the Finalizer does.
-    private func chunks(_ name: String, count: Int) -> Queue.Work {
+    /// the Finalizer does. With a `pacer`, each chunk waits for the test to allow it first.
+    private func chunks(_ name: String, count: Int, pacedBy pacer: Pacer? = nil) -> Queue.Work {
         { [log] report, checkpoint in
             await log.record("\(name) start")
             do {
                 for chunk in 1...count {
+                    await pacer?.next()
                     try await checkpoint()
                     try Task.checkCancellation()
-                    try? await Task.sleep(for: .milliseconds(2))
                     await log.record("\(name) chunk \(chunk)")
                     report(.finalizing, Double(chunk) / Double(count))
                 }
@@ -215,17 +227,6 @@ import Testing
             return Transcript(title: name, language: .auto)
         }
     }
-
-    private func eventually(_ condition: @MainActor () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while await !condition() {
-            guard ContinuousClock.now < deadline else {
-                Issue.record("condition not met in time; items: \(queue.items)")
-                return
-            }
-            try await Task.sleep(for: .milliseconds(5))
-        }
-    }
 }
 
 struct Broken: LocalizedError {
@@ -236,16 +237,48 @@ struct Broken: LocalizedError {
     var titles: [String] = []
 }
 
-@MainActor final class ReportBox {
+@MainActor @Observable final class ReportBox {
     var send: Queue.Report?
 }
 
 actor EventLog {
     private(set) var events: [String] = []
+    private var waiters: [String: [CheckedContinuation<Void, Never>]] = [:]
 
-    func record(_ event: String) { events.append(event) }
+    func record(_ event: String) {
+        events.append(event)
+        waiters.removeValue(forKey: event)?.forEach { $0.resume() }
+    }
 
     func chunks(of name: String) -> Int { events.count { $0.hasPrefix("\(name) chunk") } }
+
+    /// Returns once `event` has been recorded.
+    func waitFor(_ event: String) async {
+        if events.contains(event) { return }
+        await withCheckedContinuation { waiters[event, default: []].append($0) }
+    }
+}
+
+/// Lets work go a chunk at a time: each `next()` uses up one chunk the test allowed, or waits until it allows one.
+actor Pacer {
+    private var allowed = 0
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    func next() async {
+        guard allowed == 0 else {
+            allowed -= 1
+            return
+        }
+        await withCheckedContinuation { waiter = $0 }
+    }
+
+    func allow(_ chunks: Int) {
+        allowed += chunks
+        guard allowed > 0, let waiter else { return }
+        self.waiter = nil
+        allowed -= 1
+        waiter.resume()
+    }
 }
 
 actor Gate {
