@@ -36,6 +36,7 @@ struct SettingsView: View {
                 Form {
                     DictationSettingsSection()
                     LanguageSettingsSection()
+                    DictationVocabularySection()
                 }
                 .formStyle(.grouped)
                 .frame(height: 620)

@@ -35,6 +35,9 @@ public final class DictationRunner {
     @ObservationIgnored private let sounds: (any DictationSounds)?
     @ObservationIgnored private let transcriber: @MainActor () -> (any Transcriber)?
     @ObservationIgnored private let activeLanguage: @MainActor () -> Language
+    @ObservationIgnored private let vocabulary: @MainActor () -> DictationVocabulary
+    /// The language the in-flight Dictation was transcribed in, so its Spoken Commands match what was said.
+    @ObservationIgnored private var dictatedLanguage = Language.auto
     @ObservationIgnored private let now: @MainActor () -> ContinuousClock.Instant
     @ObservationIgnored private let activity: InteractiveActivity?
     @ObservationIgnored private var releasedAt: ContinuousClock.Instant?
@@ -51,6 +54,7 @@ public final class DictationRunner {
         sounds: (any DictationSounds)? = nil,
         transcriber: @escaping @MainActor () -> (any Transcriber)?,
         activeLanguage: @escaping @MainActor () -> Language,
+        vocabulary: @escaping @MainActor () -> DictationVocabulary = { .off },
         now: @escaping @MainActor () -> ContinuousClock.Instant = { .now },
         activity: InteractiveActivity? = nil
     ) {
@@ -60,6 +64,7 @@ public final class DictationRunner {
         self.sounds = sounds
         self.transcriber = transcriber
         self.activeLanguage = activeLanguage
+        self.vocabulary = vocabulary
         self.now = now
         self.activity = activity
     }
@@ -118,8 +123,11 @@ public final class DictationRunner {
             }
         case .stopCaptureAndTranscribe:
             releasedAt = .now
-            transcribe(capture.stop(), language: activeLanguage())
-        case .insert(let text):
+            dictatedLanguage = activeLanguage()
+            transcribe(capture.stop(), language: dictatedLanguage)
+        case .insert(let transcript):
+            let text = vocabulary().apply(to: transcript, language: dictatedLanguage)
+            guard !text.isEmpty else { return }
             inserter.insert(text)
             history.record(text)
             if let releasedAt {

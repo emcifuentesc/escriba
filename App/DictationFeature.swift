@@ -21,6 +21,10 @@ final class DictationFeature {
         }
     }
 
+    var vocabulary: DictationVocabulary {
+        didSet { settings.vocabulary = vocabulary }
+    }
+
     /// While Settings records a shortcut, the current one stops dictating.
     var isRecordingShortcut = false {
         didSet { monitor.shortcut = isRecordingShortcut ? nil : shortcut }
@@ -44,6 +48,7 @@ final class DictationFeature {
         self.model = model
         shortcut = settings.shortcut
         playsSounds = settings.playsSounds
+        vocabulary = settings.vocabulary
         sounds = SystemDictationSounds(isEnabled: settings.playsSounds)
         let simulated = Self.simulatedRecording.map { _ in SimulatedCapture() }
         self.simulated = simulated
@@ -57,6 +62,7 @@ final class DictationFeature {
                 self.permissions.missingPermissions(for: .dictation).isEmpty || simulated != nil ? self.model.transcriber : nil
             },
             activeLanguage: { language.active.language },
+            vocabulary: { [unowned self] in vocabulary },
             activity: activity
         )
         monitor = HotkeyMonitor(shortcut: shortcut) { [unowned self] event in
