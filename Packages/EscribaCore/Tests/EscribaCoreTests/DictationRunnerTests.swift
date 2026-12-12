@@ -1,4 +1,7 @@
 import AppKit
+import AVFoundation
+import Observation
+import Synchronization
 import Testing
 @testable import EscribaCore
 
@@ -124,6 +127,90 @@ struct DictationRunnerTests {
 
         #expect(!indicator.isVisible)
         #expect(runner.controller.state == .idle)
+    }
+
+    @Test func phaseGoesFromListeningToTranscribingToIdle() async {
+        let runner = runner()
+        capture.recording = Array(repeating: 0.1, count: 16_000)
+        #expect(runner.phase == .idle)
+
+        runner.handle(.hotkeyDown)
+        #expect(runner.phase == .listening)
+        clock.advance(.seconds(1))
+        runner.handle(.hotkeyUp)
+        #expect(runner.phase == .transcribing)
+        await runner.waitForTranscription()
+        #expect(runner.phase == .idle)
+    }
+
+    @Test func aDoubleTapListensThroughTheGapBetweenTaps() {
+        let runner = runner()
+
+        runner.handle(.hotkeyDown)
+        clock.advance(.milliseconds(100))
+        runner.handle(.hotkeyUp)
+        #expect(runner.phase == .listening)
+        clock.advance(.milliseconds(100))
+        runner.handle(.hotkeyDown)
+        #expect(runner.phase == .listening)
+    }
+
+    /// The menu bar label observes the phase; typing anywhere on the Mac must not redraw it.
+    @Test func otherKeysChangeNothingObserved() {
+        let runner = runner()
+        let changed = Mutex(false)
+        withObservationTracking {
+            _ = runner.phase
+        } onChange: {
+            changed.withLock { $0 = true }
+        }
+
+        runner.handle(.otherKeyDown)
+        runner.handle(.hotkeyUp)
+        runner.handle(.otherKeyDown)
+
+        #expect(!changed.withLock { $0 })
+    }
+
+    @Test func theStartSoundPlaysBeforeTheMicrophoneOpensAndTheStopSoundAfterItCloses() async {
+        let sounds = FakeSounds(capture: capture)
+        let runner = DictationRunner(
+            capture: capture,
+            inserter: inserter,
+            indicator: indicator,
+            sounds: sounds,
+            transcriber: { [transcriber] in transcriber },
+            activeLanguage: { .english },
+            now: { [clock] in clock.now }
+        )
+        capture.recording = Array(repeating: 0.1, count: 16_000)
+
+        press(runner)
+        await runner.waitForTranscription()
+
+        #expect(sounds.played.map(\.sound) == [.start, .stop])
+        #expect(sounds.played.allSatisfy { !$0.whileRecording })
+    }
+
+    @Test(arguments: [true, false])
+    func aFailureSoundsOnce(microphoneFails: Bool) async {
+        let sounds = FakeSounds(capture: capture)
+        let runner = DictationRunner(
+            capture: capture,
+            inserter: inserter,
+            indicator: indicator,
+            sounds: sounds,
+            transcriber: { FakeTranscriber(text: nil) },
+            activeLanguage: { .english },
+            now: { [clock] in clock.now }
+        )
+        capture.failsToStart = microphoneFails
+        capture.recording = Array(repeating: 0.1, count: 16_000)
+
+        press(runner)
+        await runner.waitForTranscription()
+
+        #expect(sounds.played.map(\.sound) == (microphoneFails ? [.start, .failed] : [.start, .stop, .failed]))
     }
 
     @Test func transcriptionErrorInsertsNothing() async {
@@ -310,6 +397,21 @@ final class RecordingInserter: TextInserter {
     }
 }
 
+/// Remembers each sound and whether the microphone was open when it played.
+@MainActor
+final class FakeSounds: DictationSounds {
+    private let capture: FakeCapture
+    private(set) var played: [(sound: DictationSound, whileRecording: Bool)] = []
+
+    init(capture: FakeCapture) {
+        self.capture = capture
+    }
+
+    func play(_ sound: DictationSound) {
+        played.append((sound, capture.isRecording))
+    }
+}
+
 @MainActor
 final class FakeIndicator: DictationIndicator {
     private(set) var style: DictationIndicatorStyle?
@@ -354,4 +456,14 @@ actor FakeTranscriber: Transcriber {
 
     func startKeepingWarm() { warmth.append(.start) }
     func stopKeepingWarm() { warmth.append(.stop) }
+}
+
+struct SystemDictationSoundsTests {
+    @Test(arguments: DictationSound.allCases)
+    func eachSoundLoadsAndPlays(sound: DictationSound) throws {
+        let player = try AVAudioPlayer(contentsOf: SystemDictationSounds.url(of: sound))
+        player.volume = 0
+        #expect(player.play())
+        player.stop()
+    }
 }

@@ -19,8 +19,10 @@ struct EscribaApp: App {
         } label: {
             LiveSessionMenuBarLabel()
                 .environment(appDelegate.language)
+                .environment(appDelegate.dictation)
                 .environment(appDelegate.liveSession)
                 .modifier(LibraryWindowOpener(library: appDelegate.library))
+                .modifier(SettingsOpenerAtLaunch())
         }
 
         Window("Live Session", id: LiveSessionWindow.windowID) {
@@ -50,6 +52,20 @@ struct EscribaApp: App {
                 .environment(appDelegate.dictation)
                 .environment(appDelegate.language)
                 .environment(appDelegate.liveSession)
+        }
+    }
+}
+
+/// `-OpenSettings YES` at launch opens Settings, so a trial run can show it without clicking. Like
+/// `LibraryWindowOpener`, it sits on the always-rendered menu bar label to have `openSettings` at hand.
+private struct SettingsOpenerAtLaunch: ViewModifier {
+    @Environment(\.openSettings) private var openSettings
+
+    func body(content: Content) -> some View {
+        content.task {
+            guard UserDefaults.standard.bool(forKey: "OpenSettings") else { return }
+            openSettings()
+            NSApp.activate()
         }
     }
 }
@@ -150,6 +166,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         modelState.provision()
         language.start()
         dictation.refresh()
+        WindowSnapshots.startIfRequested()
+        dictation.simulateIfRequested()
         // `-RecoverInterruptedLiveSession YES` at launch recovers the newest, so a trial run can drive it without clicking.
         if let newest = liveSession.offerRecovery(), UserDefaults.standard.bool(forKey: "RecoverInterruptedLiveSession") {
             liveSession.recover(newest)

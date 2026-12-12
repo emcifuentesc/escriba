@@ -49,9 +49,13 @@ Re-Finalize, in the same or another language, queues a new pass over the audio. 
 
 ## Dictation
 
-Hold Right Option, speak, and let go: the text is pasted at the cursor of the app you're in, and your clipboard is put back afterwards. To dictate without holding the key, double-tap it, speak, and tap it once more to finish. Change the key in Settings. Dictation needs Microphone and Accessibility access and a loaded model.
+Hold Right Option, speak, and let go: the text is pasted at the cursor of the app you're in, and your clipboard is put back afterwards. To dictate without holding the key, double-tap it, speak, and tap it once more to finish. Dictation needs Microphone and Accessibility access and a loaded model.
 
-Dictation transcribes in the Active Language, shown next to the menu bar icon. In Settings, turn on the languages you dictate in (the Language Set), optionally with Auto to let the model detect the language. Press Control-Option-L to cycle through them; a brief toast names the new one. You can also pick one from the menu. The Active Language never affects Live Sessions or File Transcriptions.
+To change the shortcut, click it in Settings and press the new one. It can be a modifier key on its own, like Right ⌥, Left ⌃ or fn, or a key held with ⌘, ⌃ or ⌥, like ⌃⌥Space. A key with a modifier is never typed into the app you're dictating into. Escape cancels, and the clear button goes back to Right Option.
+
+While Dictation listens, the menu bar icon becomes a microphone, and while it turns a long Dictation into text, an ellipsis. With Play sounds on in Settings, the default, a quiet tink marks the start, a pop the end, and a low tone a failure. The start sound plays as the microphone opens and is never transcribed.
+
+Dictation transcribes in the Active Language, shown next to the menu bar icon. In Settings, turn on the languages you dictate in (the Language Set), optionally with Auto to let the model detect the language. Press Control-Option-L to cycle through them, or record another shortcut in Settings; a brief toast names the new one. You can also pick one from the menu. The Active Language never affects Live Sessions or File Transcriptions.
 
 The menu's Recent Dictations lists the last 20 Dictations since launch; choose one to copy it.
 
