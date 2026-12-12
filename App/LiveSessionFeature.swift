@@ -300,7 +300,7 @@ struct LiveSessionMenuBarLabel: View {
             .accessibilityLabel("Live Session paused")
         case .stopping, .finalizing:
             HStack {
-                Image(systemName: "waveform.badge.ellipsis")
+                Image(systemName: "ellipsis.circle")
                 Text("Finalizing")
             }
         }
