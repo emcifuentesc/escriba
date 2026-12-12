@@ -35,9 +35,7 @@ public final class HotkeyMonitor {
             place: .headInsertEventTap,
             options: .defaultTap,
             eventsOfInterest: events.reduce(0) { $0 | CGEventMask(1 << $1.rawValue) },
-            callback: { _, type, event, userInfo in
-                Unmanaged<Tap>.fromOpaque(userInfo!).takeUnretainedValue().receive(type: type, event: event)
-            },
+            callback: receiveTapEvent,
             userInfo: Unmanaged.passUnretained(tap).toOpaque()
         ) else { return false }
         let sendable = SendablePort(port: port)
@@ -53,13 +51,21 @@ public final class HotkeyMonitor {
     }
 }
 
+/// The tap calls this on its own thread. A closure written inside the `@MainActor` monitor would inherit its isolation,
+/// and Swift traps when it runs off the main thread.
+nonisolated func receiveTapEvent(
+    proxy: CGEventTapProxy, type: CGEventType, event: CGEvent, userInfo: UnsafeMutableRawPointer?
+) -> Unmanaged<CGEvent>? {
+    Unmanaged<Tap>.fromOpaque(userInfo!).takeUnretainedValue().receive(type: type, event: event)
+}
+
 /// CFMachPort is thread-safe; it only crosses to the tap thread to re-enable the tap.
-private struct SendablePort: @unchecked Sendable {
+struct SendablePort: @unchecked Sendable {
     let port: CFMachPort
 }
 
 /// Owned by the monitor for the life of the app, which the tap's unretained pointer relies on.
-private final class Tap: Sendable {
+final class Tap: Sendable {
     let matcher: Mutex<ShortcutMatcher>
     let port = Mutex<SendablePort?>(nil)
     private let onEvent: @MainActor @Sendable (DictationEvent) -> Void

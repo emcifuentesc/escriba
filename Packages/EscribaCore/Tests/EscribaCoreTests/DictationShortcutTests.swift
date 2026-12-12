@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Testing
 @testable import EscribaCore
@@ -296,5 +297,32 @@ struct DictationSettingsTests {
         let defaults = try defaults("DictationSettingsTests.damaged")
         defaults.set(Data("nonsense".utf8), forKey: "dictation.shortcut")
         #expect(DictationSettings(defaults: defaults).shortcut == .default)
+    }
+}
+
+@MainActor struct HotkeyTapThreadTests {
+    /// macOS calls the tap on the monitor's own thread, never the main one. Builds the key event without posting it.
+    @Test(.timeLimit(.minutes(1))) func theTapReceivesKeysOffTheMainThreadAndReportsOnMain() async throws {
+        let shortcut = DictationShortcut.combination(try combination(space, [.control, .option]))
+        let received = AsyncStream.makeStream(of: (DictationEvent, Bool).self)
+        let tap = Tap(matcher: ShortcutMatcher(shortcut: shortcut)) { event in
+            received.continuation.yield((event, Thread.isMainThread))
+        }
+        let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: space, keyDown: true))
+        event.flags = CGEventFlags(rawValue: control | option)
+        let userInfo = Unmanaged.passUnretained(tap).toOpaque()
+
+        let swallowed = await withCheckedContinuation { continuation in
+            Thread {
+                let result = receiveTapEvent(proxy: OpaquePointer(bitPattern: 1)!, type: .keyDown, event: event, userInfo: userInfo)
+                continuation.resume(returning: result == nil)
+            }.start()
+        }
+
+        #expect(swallowed)
+        var iterator = received.stream.makeAsyncIterator()
+        let (dictationEvent, onMain) = try #require(await iterator.next())
+        #expect(dictationEvent == .hotkeyDown)
+        #expect(onMain)
     }
 }
