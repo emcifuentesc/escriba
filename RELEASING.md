@@ -32,7 +32,7 @@ Sparkle reads its feed from `SUFeedURL` in `project.yml`:
 https://github.com/emcifuentesc/escriba/releases/latest/download/appcast.xml
 ```
 
-GitHub redirects `releases/latest` to the newest release that is not a pre-release, so the appcast needs no hosting of its own, and pre-releases never reach installed apps. Each release's `appcast.xml` holds that one release, and its enclosure carries an EdDSA signature that the workflow checks against `SUPublicEDKey` before publishing. Sparkle checks once a day by default and from "Check for Updates…" in the menu.
+GitHub redirects `releases/latest` to the newest release that is not a pre-release, so the appcast needs no hosting of its own, and pre-releases never reach installed apps. Each release's `appcast.xml` holds that one release, and its enclosure carries an EdDSA signature that the workflow checks against `SUPublicEDKey` before publishing. Sparkle checks once a day by default and from Settings → Updates.
 
 The Homebrew cask declares `auto_updates true`, so `brew upgrade` leaves updating to Sparkle.
 

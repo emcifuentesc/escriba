@@ -10,7 +10,8 @@ struct EscribaApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuBarMenu(permissions: appDelegate.permissions, updater: appDelegate.updates.updater)
+            MenuBarMenu(permissions: appDelegate.permissions)
+                .environment(appDelegate.settingsNavigation)
                 .environment(appDelegate.modelState)
                 .environment(appDelegate.library)
                 .environment(appDelegate.dictation)
@@ -22,11 +23,13 @@ struct EscribaApp: App {
                 .environment(appDelegate.dictation)
                 .environment(appDelegate.liveSession)
                 .modifier(LibraryWindowOpener(library: appDelegate.library))
-                .modifier(SettingsOpenerAtLaunch())
+                .modifier(SettingsOpenerAtLaunch(permissions: appDelegate.permissions))
+                .environment(appDelegate.settingsNavigation)
         }
 
         Window("Live Session", id: LiveSessionWindow.windowID) {
             LiveSessionWindow()
+                .environment(appDelegate.settingsNavigation)
                 .environment(appDelegate.liveSession)
                 .environment(appDelegate.language)
         }
@@ -40,14 +43,9 @@ struct EscribaApp: App {
         }
         .defaultLaunchBehavior(.suppressed)
 
-        Window("Set Up Escriba", id: PermissionSetupView.windowID) {
-            PermissionSetupView(permissions: appDelegate.permissions)
-        }
-        .windowResizability(.contentSize)
-        .defaultLaunchBehavior(appDelegate.permissions.needsSetupOnLaunch ? .presented : .suppressed)
-
         Settings {
-            SettingsView()
+            SettingsView(permissions: appDelegate.permissions, updater: appDelegate.updates.updater)
+                .environment(appDelegate.settingsNavigation)
                 .environment(appDelegate.modelState)
                 .environment(appDelegate.dictation)
                 .environment(appDelegate.language)
@@ -56,25 +54,30 @@ struct EscribaApp: App {
     }
 }
 
-/// `-OpenSettings YES` at launch opens Settings, so a trial run can show it without clicking. Like
+/// Opens Settings on Permissions at first launch, until the user has seen it. `-OpenSettings YES` at launch opens
+/// Settings too, on the tab `-SettingsTab <name>` names, so a trial run can show it without clicking. Like
 /// `LibraryWindowOpener`, it sits on the always-rendered menu bar label to have `openSettings` at hand.
 private struct SettingsOpenerAtLaunch: ViewModifier {
+    let permissions: PermissionCenter
     @Environment(\.openSettings) private var openSettings
+    @Environment(SettingsNavigation.self) private var navigation
 
     func body(content: Content) -> some View {
         content.task {
-            guard UserDefaults.standard.bool(forKey: "OpenSettings") else { return }
-            openSettings()
-            NSApp.activate()
+            if permissions.needsSetupOnLaunch {
+                navigation.show(.permissions, with: openSettings)
+            } else if UserDefaults.standard.bool(forKey: "OpenSettings") {
+                navigation.show(navigation.tab, with: openSettings)
+            }
         }
     }
 }
 
 private struct MenuBarMenu: View {
     let permissions: PermissionCenter
-    let updater: SPUUpdater
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    @Environment(SettingsNavigation.self) private var navigation
     @Environment(ModelState.self) private var model
     @Environment(LibraryModel.self) private var library
 
@@ -96,19 +99,14 @@ private struct MenuBarMenu: View {
             let missing = permissions.missingPermissions(for: feature)
             if !missing.isEmpty {
                 Button("\(feature.title) needs \(missing.map(\.title).formatted(.list(type: .and)))") {
-                    open(PermissionSetupView.windowID)
+                    navigation.show(.permissions, with: openSettings)
                 }
             }
         }
-        Button("Permissions…") {
-            open(PermissionSetupView.windowID)
-        }
         Button("Settings…") {
-            openSettings()
-            NSApp.activate()
+            navigation.show(navigation.tab, with: openSettings)
         }
         .keyboardShortcut(",")
-        CheckForUpdatesButton(updater: updater)
         Divider()
         Button("Quit Escriba") {
             NSApp.terminate(nil)
@@ -125,7 +123,8 @@ private struct MenuBarMenu: View {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let permissions = PermissionCenter(provider: SystemPermissionProvider())
-    /// Checks the appcast on Sparkle's schedule (SUEnableAutomaticChecks in project.yml) and on "Check for Updates…".
+    let settingsNavigation = SettingsNavigation()
+    /// Checks the appcast on Sparkle's schedule (SUEnableAutomaticChecks in project.yml) and from Settings' Updates tab.
     let updates: SPUStandardUpdaterController
     /// Sparkle holds its delegate weakly.
     private let updateAlerts: UpdateAlertPresenter

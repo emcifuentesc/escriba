@@ -9,7 +9,8 @@ struct LiveSessionWindow: View {
 
     @Environment(LiveSessionFeature.self) private var liveSession
     @Environment(LanguageFeature.self) private var activeLanguage
-    @Environment(\.openWindow) private var openWindow
+    @Environment(SettingsNavigation.self) private var navigation
+    @Environment(\.openSettings) private var openSettings
     @Environment(\.dismiss) private var dismiss
     @State private var apps: [SourceApp] = []
     @State private var selection: SourceApp.ID?
@@ -62,7 +63,7 @@ struct LiveSessionWindow: View {
                     )
                     Spacer()
                     Button("Set Up Permissions…") {
-                        openWindow(id: PermissionSetupView.windowID)
+                        navigation.show(.permissions, with: openSettings)
                     }
                 }
             }
