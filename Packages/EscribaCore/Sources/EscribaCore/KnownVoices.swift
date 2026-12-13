@@ -25,20 +25,27 @@ public struct KnownVoice: Sendable, Equatable, Identifiable {
     }
 
     /// Every Known Voice in `transcripts`, ordered by label. Only Finalized Transcripts count, and only diarized
-    /// Speakers the user labeled (a suggestion counts once accepted) whose voice wasn't forgotten.
+    /// Speakers the user labeled (a suggestion counts once accepted) whose voice wasn't forgotten. Labels differing
+    /// only in case are one person, named as in the most recent Transcript that labels them.
     public static func all(in transcripts: [Transcript]) -> [KnownVoice] {
-        var samples: [String: [Sample]] = [:]
+        var voices: [String: (label: String, labeledAt: Date, samples: [Sample])] = [:]
         for transcript in transcripts where transcript.stage == .finalized {
             for speaker in transcript.speakers {
                 guard speaker.role == .diarized, !speaker.isLabelSuggested, !speaker.isVoiceForgotten,
                       let label = speaker.label else { continue }
+                var voice = voices[label.voiceKey] ?? (label, transcript.createdAt, [])
+                if transcript.createdAt > voice.labeledAt {
+                    voice.label = label
+                    voice.labeledAt = transcript.createdAt
+                }
                 let merged = transcript.corrections.merges.filter { $0.into == speaker.id }.map(\.speaker)
                 for embedding in ([speaker] + merged).compactMap(\.embedding) {
-                    samples[label, default: []].append(Sample(transcript: transcript.id, embedding: embedding))
+                    voice.samples.append(Sample(transcript: transcript.id, embedding: embedding))
                 }
+                voices[label.voiceKey] = voice
             }
         }
-        return samples.map { KnownVoice(label: $0.key, samples: $0.value) }
+        return voices.values.map { KnownVoice(label: $0.label, samples: $0.samples) }
             .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
 
@@ -52,7 +59,7 @@ public struct KnownVoice: Sendable, Equatable, Identifiable {
 extension Transcript {
     /// Suggests a Speaker Label for each diarized Speaker that has none and sounds like a Known Voice, within
     /// `KnownVoice.threshold`. Closest pairs win first, and each label goes to at most one Speaker, never one a
-    /// Speaker here already carries or one the user rejected for that Speaker. **Me** is never matched. A Draft
+    /// Speaker here already carries or one the user rejected for that Speaker, whatever the case. **Me** is never matched. A Draft
     /// Transcript is returned as it is, since its Speakers are temporary.
     public func suggestingLabels(from knownVoices: [KnownVoice], threshold: Float = KnownVoice.threshold) -> Transcript {
         guard stage == .finalized else { return self }
@@ -61,12 +68,13 @@ extension Transcript {
             let label: String
             let distance: Float
         }
-        var taken = Set(speakers.compactMap(\.label))
+        var taken = Set(speakers.compactMap(\.label?.voiceKey))
         let candidates = speakers.indices.flatMap { index -> [Candidate] in
             let speaker = speakers[index]
             guard speaker.role == .diarized, speaker.label == nil, let embedding = speaker.embedding else { return [] }
             return knownVoices.compactMap { voice in
-                guard !taken.contains(voice.label), !speaker.rejectedLabels.contains(voice.label),
+                guard !taken.contains(voice.label.voiceKey),
+                      !speaker.rejectedLabels.contains(where: { $0.voiceKey == voice.label.voiceKey }),
                       let distance = voice.distance(to: embedding, outside: id), distance <= threshold else { return nil }
                 return Candidate(speaker: index, label: voice.label, distance: distance)
             }
@@ -75,20 +83,21 @@ extension Transcript {
         var result = self
         var labeled = Set<Int>()
         for candidate in candidates.sorted(by: { $0.distance < $1.distance }) {
-            guard !labeled.contains(candidate.speaker), !taken.contains(candidate.label) else { continue }
+            guard !labeled.contains(candidate.speaker), !taken.contains(candidate.label.voiceKey) else { continue }
             result.speakers[candidate.speaker].label = candidate.label
             result.speakers[candidate.speaker].isLabelSuggested = true
             labeled.insert(candidate.speaker)
-            taken.insert(candidate.label)
+            taken.insert(candidate.label.voiceKey)
         }
         return result
     }
 
     /// Forgets the Known Voices with these labels: the Speakers labeled so keep their labels but stop being Known
-    /// Voices, and suggestions of these labels are withdrawn.
+    /// Voices, and suggestions of these labels are withdrawn, whatever the case.
     public mutating func forgetVoices(_ labels: Set<String>) {
+        let keys = Set(labels.map(\.voiceKey))
         for index in speakers.indices {
-            guard let label = speakers[index].label, labels.contains(label) else { continue }
+            guard let label = speakers[index].label, keys.contains(label.voiceKey) else { continue }
             if speakers[index].isLabelSuggested {
                 speakers[index].label = nil
                 speakers[index].isLabelSuggested = false
@@ -106,6 +115,11 @@ extension Transcript {
         speakers[index].rejectedLabels = prior.rejectedLabels
         speakers[index].isVoiceForgotten = prior.isVoiceForgotten
     }
+}
+
+extension String {
+    /// Speaker Labels differing only in case name the same Known Voice.
+    var voiceKey: String { folding(options: .caseInsensitive, locale: nil) }
 }
 
 func cosineDistance(_ a: [Float], _ b: [Float]) -> Float {

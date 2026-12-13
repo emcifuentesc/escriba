@@ -61,7 +61,8 @@ extension Transcript {
         if speakers[index].isLabelSuggested, let suggested = speakers[index].label, suggested != new {
             speakers[index].rejectedLabels.append(suggested)
         }
-        for other in speakers.indices where other != index && speakers[other].isLabelSuggested && speakers[other].label == new {
+        for other in speakers.indices where other != index && speakers[other].isLabelSuggested
+            && speakers[other].label?.voiceKey == new?.voiceKey {
             try rejectSuggestedLabel(speaker: speakers[other].id)
         }
         speakers[index].label = new

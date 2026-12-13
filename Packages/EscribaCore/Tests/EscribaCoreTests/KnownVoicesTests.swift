@@ -163,6 +163,51 @@ import Testing
         #expect(accepted.speaker(1) == Speaker(id: 1, label: "Ana", embedding: Self.anaAgain))
     }
 
+    /// A Transcript from `day` in which the user labeled one Speaker, Ana's voice.
+    static func labeled(_ label: String, day: Double, embedding: [Float] = ana) throws -> Transcript {
+        var transcript = Transcript(
+            title: "Day \(day)", createdAt: Date(timeIntervalSince1970: day * 86_400), language: .english, stage: .finalized,
+            speakers: [Speaker(id: 1, embedding: embedding)]
+        )
+        try transcript.rename(speaker: 1, label: label)
+        return transcript
+    }
+
+    @Test func labelsDifferingOnlyInCaseAreOneVoiceNamedAsMostRecentlyLabeled() throws {
+        let older = try Self.labeled("Ana", day: 1)
+        let newer = try Self.labeled("ana", day: 2, embedding: Self.anaAgain)
+
+        for library in [[older, newer], [newer, older]] {
+            let voices = KnownVoice.all(in: library)
+            #expect(voices.map(\.label) == ["ana"])
+            #expect(voices[0].transcriptCount == 2)
+        }
+    }
+
+    @Test func aLabelInAnyCaseIsTakenRejectedAndForgottenAsOne() throws {
+        let known = KnownVoice.all(in: [try Self.labeled("ana", day: 1)])
+
+        var taken = Self.meeting([Speaker(id: 1, embedding: Self.ben), Speaker(id: 2, embedding: Self.anaAgain)])
+        try taken.rename(speaker: 1, label: "ANA")
+        let rejected = Self.meeting([Speaker(id: 1, rejectedLabels: ["Ana"], embedding: Self.anaAgain)])
+        var forgotten = try Self.labeled("ana", day: 1)
+        forgotten.forgetVoices(["Ana"])
+
+        #expect(taken.suggestingLabels(from: known, threshold: 0.1) == taken)
+        #expect(rejected.suggestingLabels(from: known, threshold: 0.1) == rejected)
+        #expect(KnownVoice.all(in: [forgotten]).isEmpty)
+    }
+
+    @Test func typingALabelInAnotherCaseRejectsTheSameSuggestionElsewhere() throws {
+        let known = KnownVoice.all(in: [try Self.labeled("Ana", day: 1)])
+        var transcript = Self.meeting([Speaker(id: 1, embedding: [-1, -1]), Speaker(id: 2, embedding: Self.anaAgain)])
+            .suggestingLabels(from: known, threshold: 0.1)
+
+        try transcript.rename(speaker: 1, label: "ana")
+
+        #expect(transcript.speakers.map(\.label) == ["ana", nil])
+    }
+
     @Test func givingASuggestedLabelToAnotherSpeakerRejectsTheSuggestion() throws {
         let known = KnownVoice.all(in: [try Self.labeled()])
         var transcript = Self.meeting([Speaker(id: 1, embedding: [-1, -1]), Speaker(id: 2, embedding: Self.anaAgain)])
