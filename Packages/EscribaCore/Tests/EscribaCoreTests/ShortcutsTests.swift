@@ -54,8 +54,9 @@ import Testing
         #expect(picker.newestFirst.map(\.title) == ["Planning", "Entrevista con Ana", "Standup"])
     }
 
-    @Test func theLatestIsTheNewestTranscriptDraftsIncluded() {
-        #expect(TranscriptPicker([standup, draft, interview]).latest?.title == "Planning")
+    @Test func theLatestIsTheNewestFinalizedTranscriptSkippingDrafts() {
+        #expect(TranscriptPicker([standup, draft, interview]).latest?.title == "Entrevista con Ana")
+        #expect(TranscriptPicker([draft]).latest == nil)
         #expect(TranscriptPicker([]).latest == nil)
     }
 

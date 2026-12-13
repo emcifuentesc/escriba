@@ -204,7 +204,7 @@ struct StopLiveSessionIntent: AppIntent {
 
 struct GetLatestTranscriptIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Latest Transcript"
-    static let description = IntentDescription("Returns the newest Transcript in the Library, with its title and text.")
+    static let description = IntentDescription("Returns the newest Finalized Transcript in the Library, with its title and text.")
 
     @Dependency private var library: LibraryModel
 
@@ -291,7 +291,7 @@ enum ShortcutsError: LocalizedError {
         switch self {
         case .fileHasNoLocation: "Escriba transcribes files where they are on this Mac, and this file has no location. Save it to a folder first."
         case .noLibrary: "Escriba can't open its Library, so it has nowhere to keep the Transcript."
-        case .emptyLibrary: "The Library has no Transcripts yet."
+        case .emptyLibrary: "The Library has no Finalized Transcripts yet."
         case .transcriptDeleted(let title): "\(title) is no longer in the Library."
         case .sourceAppNotRunning(let name): "\(name) isn't running, so a Live Session can't capture it."
         case .noLiveSession: "No Live Session is recording."

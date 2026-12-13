@@ -23,8 +23,8 @@ public struct TranscriptPicker {
         transcripts.sorted { $0.createdAt > $1.createdAt }
     }
 
-    /// The newest Transcript, a Draft Transcript included.
+    /// The newest Finalized Transcript. Draft Transcripts are skipped, since their Speakers and text are still temporary.
     public var latest: Transcript? {
-        transcripts.max { $0.createdAt < $1.createdAt }
+        transcripts.filter { $0.stage == .finalized }.max { $0.createdAt < $1.createdAt }
     }
 }

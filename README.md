@@ -66,7 +66,7 @@ Escriba's actions appear in the Shortcuts app, in Spotlight and to Siri. They go
 - **Transcribe File** queues a file and returns its Transcript once it's done. Turn off Wait Until Done to return right away.
 - **Start Live Session** captures the Source App you pick. Leave it empty and Escriba captures the one app playing sound, or asks which app when several are.
 - **Stop Live Session** stops the recording; Escriba then Finalizes it.
-- **Get Latest Transcript** returns the newest Transcript, with its title and text.
+- **Get Latest Transcript** returns the newest Finalized Transcript, with its title and text. A Live Session still recording or Finalizing is skipped.
 - **Export Transcript** returns a Transcript as a Markdown, plain text, SRT, VTT or JSON file.
 
 A Transcript passed to an action that wants text becomes its text. The actions fail with a message when the model isn't available or a Live Session is missing a permission.
