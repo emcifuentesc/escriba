@@ -14,7 +14,13 @@ final class LibraryModel {
     }
     /// Bumped to bring the Library window forward, where the Queue and failures show.
     private(set) var windowRequests = 0
-    var selection: Transcript.ID?
+    /// The Transcripts selected in the sidebar. Shift-click and Command-click select several.
+    var selectedIDs: Set<Transcript.ID> = []
+    /// The Transcript shown in the detail pane, when exactly one is selected.
+    var selection: Transcript.ID? {
+        get { selectedIDs.count == 1 ? selectedIDs.first : nil }
+        set { selectedIDs = newValue.map { [$0] } ?? [] }
+    }
     var searchText = ""
     /// The Transcripts the search field matches, newest first.
     var visibleTranscripts: [Transcript] { search.results(for: LibraryQuery(searchText), in: transcripts) }
@@ -238,16 +244,24 @@ final class LibraryModel {
     }
 
     func delete(_ id: Transcript.ID) {
+        delete([id])
+    }
+
+    func delete(_ ids: Set<Transcript.ID>) {
         guard let library else { return }
-        do {
-            try library.delete(id)
-            transcripts.removeAll { $0.id == id }
-            if selection == id { selection = nil }
-        } catch {
-            // The record may be gone even though its audio folder couldn't be removed.
-            transcripts = (try? library.transcripts()) ?? transcripts
-            failure = "Escriba couldn't delete the Transcript: \(error.localizedDescription)"
+        var failures: [any Error] = []
+        for id in ids {
+            do { try library.delete(id) } catch { failures.append(error) }
         }
+        selectedIDs.subtract(ids)
+        guard let error = failures.last else {
+            transcripts.removeAll { ids.contains($0.id) }
+            return
+        }
+        // A record may be gone even though its audio folder couldn't be removed.
+        transcripts = (try? library.transcripts()) ?? transcripts
+        let what = failures.count == 1 ? "a Transcript" : "\(failures.count) Transcripts"
+        failure = "Escriba couldn't delete \(what): \(error.localizedDescription)"
     }
 
     func audioSource(for id: Transcript.ID) -> AudioSource {

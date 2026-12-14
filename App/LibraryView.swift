@@ -10,22 +10,23 @@ struct LibraryView: View {
     @State private var isTargeted = false
     @State private var renaming: Transcript?
     @State private var newTitle = ""
-    @State private var deleting: Transcript?
+    @State private var deleting: [Transcript] = []
 
     var body: some View {
         @Bindable var library = library
         let visible = library.visibleTranscripts
         NavigationSplitView {
-            List(visible, selection: $library.selection) { transcript in
+            List(visible, selection: $library.selectedIDs) { transcript in
                 TranscriptRow(transcript: transcript)
-                    .contextMenu {
-                        // The running Live Session keeps saving its draft under its own title until Finalize.
-                        let isLive = transcript.id == liveSession.transcriptID
-                        Button("Rename…") { startRenaming(transcript) }
-                            .disabled(isLive)
-                        Button("Delete…", role: .destructive) { deleting = transcript }
-                            .disabled(isLive)
-                    }
+            }
+            .contextMenu(forSelectionType: Transcript.ID.self) { ids in
+                let chosen = deletable(ids)
+                Button("Rename…") { chosen.first.map(startRenaming) }
+                    .disabled(ids.count != 1 || chosen.count != 1)
+                Button(chosen.count > 1 ? "Delete \(chosen.count) Transcripts…" : "Delete…", role: .destructive) {
+                    deleting = chosen
+                }
+                .disabled(chosen.isEmpty)
             }
             .searchable(text: $library.searchText, placement: .sidebar, prompt: "Search titles and text")
             .overlay {
@@ -33,10 +34,7 @@ struct LibraryView: View {
                     ContentUnavailableView.search(text: library.searchText)
                 }
             }
-            .onDeleteCommand {
-                guard library.selection != liveSession.transcriptID else { return }
-                deleting = library.transcripts.first { $0.id == library.selection }
-            }
+            .onDeleteCommand { deleting = deletable(library.selectedIDs) }
             .navigationSplitViewColumnWidth(min: 200, ideal: 240)
             .safeAreaInset(edge: .bottom) {
                 if !library.queue.items.isEmpty {
@@ -49,6 +47,14 @@ struct LibraryView: View {
                 // new one's lazy rows, and layout never settled until AppKit crashed.
                 TranscriptView(transcript: transcript)
                     .id(transcript.id)
+            } else if library.selectedIDs.count > 1 {
+                let chosen = deletable(library.selectedIDs)
+                ContentUnavailableView {
+                    Label("\(library.selectedIDs.count) Transcripts Selected", systemImage: "doc.on.doc")
+                } actions: {
+                    Button("Delete \(chosen.count) Transcripts…", role: .destructive) { deleting = chosen }
+                        .disabled(chosen.isEmpty)
+                }
             } else {
                 ContentUnavailableView(
                     library.transcripts.isEmpty ? "No Transcripts" : "No Transcript Selected",
@@ -91,16 +97,13 @@ struct LibraryView: View {
             Button("Cancel", role: .cancel) {}
         }
         .confirmationDialog(
-            "Delete “\(deleting?.title ?? "")”?",
-            isPresented: isPresent($deleting),
-            presenting: deleting
-        ) { transcript in
-            Button("Delete", role: .destructive) { library.delete(transcript.id) }
+            deleting.count == 1 ? "Delete “\(deleting[0].title)”?" : "Delete \(deleting.count) Transcripts?",
+            isPresented: Binding(get: { !deleting.isEmpty }, set: { if !$0 { deleting = [] } })
+        ) {
+            Button("Delete", role: .destructive) { library.delete(Set(deleting.map(\.id))) }
             Button("Cancel", role: .cancel) {}
-        } message: { transcript in
-            Text(transcript.libraryTracks.isEmpty
-                ? "The Transcript is removed from the Library. The original file stays where it is."
-                : "The Transcript and its recorded audio are removed from the Library.")
+        } message: {
+            Text(deleteMessage)
         }
         .frame(minWidth: 700, minHeight: 440)
     }
@@ -108,6 +111,24 @@ struct LibraryView: View {
     private func startRenaming(_ transcript: Transcript) {
         newTitle = transcript.title
         renaming = transcript
+    }
+
+    /// The chosen Transcripts that can be deleted, in Library order. The running Live Session keeps saving its draft
+    /// under its own title until Finalize, so it can't be renamed or deleted.
+    private func deletable(_ ids: Set<Transcript.ID>) -> [Transcript] {
+        library.visibleTranscripts.filter { ids.contains($0.id) && $0.id != liveSession.transcriptID }
+    }
+
+    private var deleteMessage: String {
+        let recorded = deleting.contains { !$0.libraryTracks.isEmpty }
+        if deleting.count == 1 {
+            return recorded
+                ? "The Transcript and its recorded audio are removed from the Library."
+                : "The Transcript is removed from the Library. The original file stays where it is."
+        }
+        return recorded
+            ? "The Transcripts and any audio Escriba recorded for them are removed from the Library. Original files stay where they are."
+            : "The Transcripts are removed from the Library. The original files stay where they are."
     }
 
     private func isPresent(_ item: Binding<Transcript?>) -> Binding<Bool> {
