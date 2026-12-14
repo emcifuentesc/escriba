@@ -59,6 +59,18 @@ Dictation transcribes in the Active Language, shown next to the menu bar icon. I
 
 The menu's Recent Dictations lists the last 20 Dictations since launch; choose one to copy it.
 
+## Shortcuts
+
+Escriba's actions appear in the Shortcuts app, in Spotlight and to Siri. They go through the same Library, Queue and Live Session as the menus.
+
+- **Transcribe File** queues a file and returns its Transcript once it's done. Turn off Wait Until Done to return right away.
+- **Start Live Session** captures the Source App you pick. Leave it empty and Escriba captures the one app playing sound, or asks which app when several are.
+- **Stop Live Session** stops the recording; Escriba then Finalizes it.
+- **Get Latest Transcript** returns the newest Finalized Transcript, with its title and text. A Live Session still recording or Finalizing is skipped.
+- **Export Transcript** returns a Transcript as a Markdown, plain text, SRT, VTT or JSON file.
+
+A Transcript passed to an action that wants text becomes its text. The actions fail with a message when the model isn't available or a Live Session is missing a permission.
+
 ## Model
 
 On first launch Escriba downloads the model bundle (about 485 MB) from a pinned Hugging Face revision ([snakebird/cohere-transcribe-2.0-nano-metal-q8q4](https://huggingface.co/snakebird/cohere-transcribe-2.0-nano-metal-q8q4)) into `~/Library/Application Support/Escriba/models/`, and checks every file's SHA-256. An interrupted download resumes on the next launch. Settings can point Escriba at a different bundle folder instead.

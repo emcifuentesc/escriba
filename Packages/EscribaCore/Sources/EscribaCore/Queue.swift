@@ -54,6 +54,7 @@ public final class Queue {
     public private(set) var items: [QueueItem] = []
 
     @ObservationIgnored private var pending: [QueueItem.ID: (work: Work, deliver: Deliver)] = [:]
+    @ObservationIgnored private var waiters: [QueueItem.ID: [CheckedContinuation<Transcript, any Error>]] = [:]
     @ObservationIgnored private var running: Task<Void, Never>?
     @ObservationIgnored private let deliver: Deliver
     public let activity: InteractiveActivity
@@ -74,6 +75,19 @@ public final class Queue {
         return item.id
     }
 
+    /// Waits for a queued or running item and returns the Transcript it delivered. Throws the error it failed with,
+    /// `CancellationError` if it is cancelled, and `QueueError.notPending` if it already finished or isn't in the Queue.
+    public func result(of id: QueueItem.ID) async throws -> Transcript {
+        guard let item = items.first(where: { $0.id == id }), !item.state.isCompleted, item.state != .cancelled else {
+            throw QueueError.notPending
+        }
+        return try await withCheckedThrowingContinuation { waiters[id, default: []].append($0) }
+    }
+
+    private func resumeWaiters(of id: QueueItem.ID, with result: Result<Transcript, any Error>) {
+        for waiter in waiters.removeValue(forKey: id) ?? [] { waiter.resume(with: result) }
+    }
+
     /// A queued item leaves the Queue at once. A running one stops at its next chunk boundary, and nothing it
     /// produced is delivered.
     public func cancel(_ id: QueueItem.ID) {
@@ -82,6 +96,7 @@ public final class Queue {
         case .queued:
             items.remove(at: index)
             pending[id] = nil
+            resumeWaiters(of: id, with: .failure(CancellationError()))
         case .running, .paused:
             items[index].state = .cancelled
             running?.cancel()
@@ -166,16 +181,30 @@ public final class Queue {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         if items[index].state == .cancelled {
             items.remove(at: index)
+            resumeWaiters(of: id, with: .failure(CancellationError()))
             return
         }
         let state: QueueItem.State
         do {
-            try deliver(try result.get())
+            let transcript = try result.get()
+            try deliver(transcript)
             state = .finished
+            resumeWaiters(of: id, with: .success(transcript))
         } catch {
             state = .failed(message: error.localizedDescription)
+            resumeWaiters(of: id, with: .failure(error))
         }
         // `deliver` may have changed `items`, so `index` is looked up again.
         if let index = items.firstIndex(where: { $0.id == id }) { items[index].state = state }
+    }
+}
+
+public enum QueueError: LocalizedError {
+    case notPending
+
+    public var errorDescription: String? {
+        switch self {
+        case .notPending: "That File Transcription is no longer in the Queue."
+        }
     }
 }

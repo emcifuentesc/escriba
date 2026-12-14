@@ -58,6 +58,18 @@ public final class Library {
         return title
     }
 
+    /// Forgets the Known Voices with these labels in every Transcript (`Transcript.forgetVoices`). Forgetting again
+    /// changes nothing.
+    public func forgetVoices(_ labels: Set<String>) throws {
+        for record in try context.fetch(FetchDescriptor<TranscriptRecord>()) {
+            let transcript = try record.transcript()
+            var forgotten = transcript
+            forgotten.forgetVoices(labels)
+            if forgotten != transcript { try record.update(from: forgotten) }
+        }
+        try context.save()
+    }
+
     /// Removes the Transcript and the Live Session audio kept for it in the Library. An Original File is never touched.
     /// Deleting again, or after the audio folder is already gone, succeeds.
     public func delete(_ id: Transcript.ID) throws {
@@ -202,7 +214,8 @@ final class TranscriptRecord {
             utterances: content.utterances,
             corrections: content.corrections,
             originalFileBookmark: originalFileBookmark,
-            libraryTracks: tracks
+            libraryTracks: tracks,
+            summary: content.summary
         )
     }
 
@@ -225,12 +238,15 @@ final class TranscriptRecord {
         let speakers: [Speaker]
         let utterances: [Utterance]
         let corrections: Corrections
+        /// Nil until summarized, and for records stored before summaries existed.
+        let summary: Summary?
 
         init(_ transcript: Transcript) {
             stage = transcript.stage
             speakers = transcript.speakers
             utterances = transcript.utterances
             corrections = transcript.corrections
+            summary = transcript.summary
         }
 
         init(from decoder: any Decoder) throws {
@@ -239,6 +255,7 @@ final class TranscriptRecord {
             speakers = try container.decode([Speaker].self, forKey: .speakers)
             utterances = try container.decode([Utterance].self, forKey: .utterances)
             corrections = try container.decodeIfPresent(Corrections.self, forKey: .corrections) ?? Corrections()
+            summary = try container.decodeIfPresent(Summary.self, forKey: .summary)
         }
     }
 }

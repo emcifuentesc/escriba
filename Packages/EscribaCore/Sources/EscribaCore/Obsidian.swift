@@ -1,6 +1,7 @@
 import Foundation
 
-/// A Transcript rendered as an Obsidian note: YAML frontmatter, then one paragraph per Utterance.
+/// A Transcript rendered as an Obsidian note: YAML frontmatter, its Summary if it has one, then one paragraph per
+/// Utterance.
 public enum ObsidianNote {
     /// The frontmatter key holding the Transcript's id. Re-sending finds the note by it, so a renamed Transcript
     /// replaces its earlier note instead of leaving a second one.
@@ -33,7 +34,8 @@ public enum ObsidianNote {
 
     /// With `wikilinks`, each Speaker Label becomes `[[Label]]`, so the person's note backlinks to every Transcript
     /// they spoke in. Generic "Speaker N" names and Me stay plain: linking them would create notes for nobody, and
-    /// a note for the user that every Live Session backlinks to.
+    /// a note for the user that every Live Session backlinks to. A suggested label stays plain until the user accepts
+    /// it, so a wrong guess never backlinks to someone's note.
     public static func render(_ transcript: Transcript, source: Source, wikilinks: Bool, timeZone: TimeZone = .current) -> String {
         let speakers = transcript.utterances.map(\.speaker).uniqued().map { transcript.speaker($0) ?? Speaker(id: $0) }
         let frontmatter = [
@@ -52,7 +54,12 @@ public enum ObsidianNote {
             let speaker = transcript.speaker(utterance.speaker) ?? Speaker(id: utterance.speaker)
             return "**\(wikilinks ? link(speaker) : speaker.name)** [\(Exporter.clock(utterance.start))]: \(utterance.text)"
         }
-        return frontmatter.joined(separator: "\n") + "\n\n" + (["# \(transcript.title)"] + paragraphs).joined(separator: "\n\n") + "\n"
+        let summary = Exporter.summaryBlocks(transcript) { owner in
+            guard wikilinks, let speaker = transcript.speakers.first(where: { $0.name == owner }) else { return owner }
+            return link(speaker)
+        }
+        let body = ["# \(transcript.title)"] + summary + paragraphs
+        return frontmatter.joined(separator: "\n") + "\n\n" + body.joined(separator: "\n\n") + "\n"
     }
 
     /// `YYYY-MM-DD <title> (<first 8 of the id>).md`. The title loses the characters file systems and Obsidian links
@@ -83,7 +90,7 @@ public enum ObsidianNote {
     }
 
     private static func link(_ speaker: Speaker) -> String {
-        guard let label = speaker.label, speaker.role != .me,
+        guard let label = speaker.label, speaker.role != .me, !speaker.isLabelSuggested,
               label.wholeMatch(of: /[^\\\/:*?"<>|\[\]#^\p{Cc}]+/) != nil else { return speaker.name }
         return "[[\(label)]]"
     }

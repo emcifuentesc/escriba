@@ -198,6 +198,62 @@ import Testing
         #expect(delivered.titles == ["a", "b"])
     }
 
+    @Test func awaitingAnItemReturnsTheTranscriptItDelivered() async throws {
+        let gate = Gate()
+        queue.enqueue("a", work: waiting("a", on: gate))
+        let b = queue.enqueue("b", work: chunks("b", count: 2))
+
+        let result = Task { try await queue.result(of: b) }
+        await Task.yield()
+        await gate.open()
+
+        #expect(try await result.value.title == "b")
+        #expect(delivered.titles == ["a", "b"])
+    }
+
+    @Test func awaitingAFailedItemThrowsItsError() async throws {
+        let a = queue.enqueue("a") { _, _ in throw Broken() }
+
+        await #expect(throws: Broken.self) { try await queue.result(of: a) }
+    }
+
+    @Test func awaitingAnItemThatCantBeKeptThrowsTheKeepingError() async throws {
+        let queue = Queue(activity: activity) { _ in throw Broken() }
+        let a = queue.enqueue("a", work: chunks("a", count: 1))
+
+        await #expect(throws: Broken.self) { try await queue.result(of: a) }
+    }
+
+    @Test func awaitingACancelledItemThrowsCancellation() async throws {
+        let gate = Gate()
+        queue.enqueue("a", work: waiting("a", on: gate))
+        let b = queue.enqueue("b", work: chunks("b", count: 1))
+        let pacer = Pacer()
+        let c = queue.enqueue("c", work: chunks("c", count: 1_000, pacedBy: pacer))
+
+        // Tasks made on the main actor start in order before the test resumes, so both are waiting by then.
+        let queued = Task { try await queue.result(of: b) }
+        let running = Task { try await queue.result(of: c) }
+        await Task.yield()
+        queue.cancel(b)
+        await gate.open()
+        await pacer.allow(1)
+        await log.waitFor("c chunk 1")
+        queue.cancel(c)
+        await pacer.allow(1_000)
+
+        await #expect(throws: CancellationError.self) { try await queued.value }
+        await #expect(throws: CancellationError.self) { try await running.value }
+    }
+
+    @Test func awaitingAFinishedOrUnknownItemThrowsAtOnce() async throws {
+        let a = queue.enqueue("a", work: chunks("a", count: 1))
+        await waitUntil { queue.items.first?.state == .finished }
+
+        await #expect(throws: QueueError.notPending) { try await queue.result(of: a) }
+        await #expect(throws: QueueError.notPending) { try await queue.result(of: UUID()) }
+    }
+
     /// Work that transcribes `count` chunks, awaiting the checkpoint and checking for cancellation between them as
     /// the Finalizer does. With a `pacer`, each chunk waits for the test to allow it first.
     private func chunks(_ name: String, count: Int, pacedBy pacer: Pacer? = nil) -> Queue.Work {

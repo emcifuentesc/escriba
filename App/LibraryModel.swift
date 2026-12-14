@@ -42,6 +42,8 @@ final class LibraryModel {
 
     static let supportedTypes: [UTType] = [.audiovisualContent]
 
+    let summaries = SummaryFeature()
+
     @ObservationIgnored private let model: ModelState
     @ObservationIgnored private let library: Library?
     @ObservationIgnored private let diarizer: FluidAudioDiarizer
@@ -83,10 +85,11 @@ final class LibraryModel {
         transcribe(panel.urls)
     }
 
-    /// Adds each file to the Queue, in order.
-    func transcribe(_ urls: [URL]) {
-        guard library != nil, !urls.isEmpty else { return }
-        for url in urls {
+    /// Adds each file to the Queue, in order, and returns their Queue items. None when the Library couldn't be opened.
+    @discardableResult
+    func transcribe(_ urls: [URL]) -> [QueueItem.ID] {
+        guard library != nil, !urls.isEmpty else { return [] }
+        let items = urls.map { url in
             queue.enqueue(url.lastPathComponent) { [model, diarizer] report, checkpoint in
                 Self.log.info("Transcribing \(url.lastPathComponent, privacy: .public)")
                 do {
@@ -103,6 +106,7 @@ final class LibraryModel {
             }
         }
         windowRequests += 1
+        return items
     }
 
     private func keepFileTranscription(_ transcript: Transcript) throws {
@@ -132,12 +136,33 @@ final class LibraryModel {
         }
     }
 
-    /// Keeps a Live Session's Transcript, replacing an earlier version with the same id, and selects it.
+    /// The people the user has labeled across the Library.
+    var knownVoices: [KnownVoice] { KnownVoice.all(in: transcripts) }
+
+    /// Keeps a Transcript, with Speaker Labels suggested for the Known Voices it has, replacing an earlier version
+    /// with the same id, and selects it. A Transcript Finalize just finished is summarized when Settings asks for
+    /// that and the model can run.
     func keep(_ transcript: Transcript) throws {
         guard let library else { return }
+        let transcript = transcript.suggestingLabels(from: knownVoices)
         try library.save(transcript)
         transcripts = try library.transcripts()
         selection = transcript.id
+        if transcript.stage == .finalized, transcript.summary == nil, !transcript.utterances.isEmpty,
+           UserDefaults.standard.bool(forKey: SummaryFeature.automaticKey),
+           summaries.unavailability(for: transcript) == nil {
+            summarize(transcript)
+        }
+    }
+
+    /// Summarizes the Transcript on the Mac and saves the Summary into whatever the Transcript holds by then.
+    func summarize(_ transcript: Transcript) {
+        summaries.summarize(transcript) { [weak self] summary in
+            guard let self, let current = transcripts.first(where: { $0.id == transcript.id }) else { return }
+            var summarized = current
+            summarized.summary = summary
+            replace(current, with: summarized, actionName: "Summarize", undoManager: nil)
+        }
     }
 
     /// Keeps a Live Session's Draft Transcript as it grows. It is selected when it first appears; later Utterances
@@ -191,7 +216,8 @@ final class LibraryModel {
 
     private func carryCorrections(to fresh: Transcript, undoManager: UndoManager?) {
         guard let current = transcripts.first(where: { $0.id == fresh.id }) else { return }
-        let result = Refinalization(carryingOver: current, to: fresh)
+        let carried = Refinalization(carryingOver: current, to: fresh)
+        let result = Refinalization(transcript: carried.transcript.suggestingLabels(from: knownVoices), lost: carried.lost)
         Self.log.info("Re-Finalized a Transcript: \(result.transcript.speakers.count) speakers, \(result.lost.count) corrections lost")
         if result.lost.isEmpty {
             replace(current, with: result.transcript, actionName: "Re-Finalize", undoManager: undoManager)
@@ -232,6 +258,18 @@ final class LibraryModel {
         undoManager?.setActionName(actionName)
     }
 
+    /// Forgets these Known Voices: their Speakers keep their labels, but Escriba stops suggesting them.
+    func forgetVoices(_ labels: Set<String>) {
+        guard let library else { return }
+        do {
+            try library.forgetVoices(labels)
+            transcripts = try library.transcripts()
+        } catch {
+            Self.log.error("Forgetting voices failed: \(error, privacy: .public)")
+            failure = "Escriba couldn't forget those voices: \(error.localizedDescription)"
+        }
+    }
+
     func rename(_ id: Transcript.ID, to title: String) {
         guard let library else { return }
         do {
@@ -251,6 +289,7 @@ final class LibraryModel {
         guard let library else { return }
         var failures: [any Error] = []
         for id in ids {
+            summaries.cancel(id)
             do { try library.delete(id) } catch { failures.append(error) }
         }
         selectedIDs.subtract(ids)
@@ -277,7 +316,7 @@ final class LibraryModel {
         let panel = NSSavePanel()
         panel.title = "Export \(format.displayName)"
         panel.prompt = "Export"
-        panel.nameFieldStringValue = "\(Self.fileName(for: transcript.title)).\(format.fileExtension)"
+        panel.nameFieldStringValue = Exporter.fileName(for: transcript, format: format)
         panel.allowedContentTypes = UTType(filenameExtension: format.fileExtension).map { [$0] } ?? []
         panel.isExtensionHidden = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -330,15 +369,9 @@ final class LibraryModel {
         alert.buttons[0].keyEquivalent = ""
         return alert.runModal() == .alertFirstButtonReturn
     }
-
-    /// Path separators would make the save panel suggest a folder, so they become dashes.
-    private static func fileName(for title: String) -> String {
-        let name = title.replacing(/[\/:]/, with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? "Transcript" : name
-    }
 }
 
-private struct ModelUnavailable: LocalizedError {
+struct ModelUnavailable: LocalizedError {
     var errorDescription: String? {
         "The speech model isn't available. Check its status in the menu bar, then try again."
     }

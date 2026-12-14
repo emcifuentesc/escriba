@@ -47,6 +47,7 @@ struct EscribaApp: App {
             SettingsView(permissions: appDelegate.permissions, updater: appDelegate.updates.updater)
                 .environment(appDelegate.settingsNavigation)
                 .environment(appDelegate.modelState)
+                .environment(appDelegate.library)
                 .environment(appDelegate.dictation)
                 .environment(appDelegate.language)
                 .environment(appDelegate.liveSession)
@@ -161,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        ShortcutsDependencies.register(self)
         checkChip()
         modelState.provision()
         language.start()
@@ -175,6 +177,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let id = UserDefaults.standard.string(forKey: "SendToObsidian").flatMap(UUID.init(uuidString:)),
            let transcript = library.transcripts.first(where: { $0.id == id }) {
             library.sendToObsidian(transcript)
+        }
+        // `-SummarizeTranscript <Transcript id>` at launch summarizes it, so a trial run can drive it without clicking.
+        if let id = UserDefaults.standard.string(forKey: "SummarizeTranscript").flatMap(UUID.init(uuidString:)),
+           let transcript = library.transcripts.first(where: { $0.id == id }) {
+            library.summarize(transcript)
         }
         // `-SelectTranscript <id>[,<id>…]` at launch opens the Library on the first and moves to each next one every
         // 3 s, so a trial run can show Transcripts, and switch between them, without clicking. With
@@ -209,7 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "live-session")
 
     private func startLiveSession(on wanted: String) {
-        guard let app = SourceAppCatalog.running().first(where: { $0.bundleID == wanted || String($0.id) == wanted }) else {
+        guard let app = SourceAppCatalog.app(wanted, in: SourceAppCatalog.running()) else {
             library.failure = "No Source App matches \(wanted)."
             Self.log.error("No Source App matches \(wanted, privacy: .public)")
             return

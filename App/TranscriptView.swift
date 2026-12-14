@@ -82,6 +82,7 @@ struct TranscriptView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     header
                     Divider()
+                    SummarySection(transcript: transcript)
                     if transcript.utterances.isEmpty {
                         Text(live != nil ? "Listening. Utterances appear here as people pause."
                             : isInterrupted ? "Recover to transcribe what was recorded."
@@ -147,7 +148,8 @@ struct TranscriptView: View {
             currentWord: player?.currentWord.flatMap { $0.utterance == index ? $0.word : nil },
             isEdited: transcript.hasEditedText(utterance: index),
             canCorrect: canCorrect,
-            rename: rename
+            rename: rename,
+            resolveSuggestion: resolveSuggestion
         )
         .contextMenu {
             if canCorrect { utteranceMenu(index) }
@@ -161,7 +163,7 @@ struct TranscriptView: View {
                 .help("Label and merge this Transcript's Speakers")
                 .disabled(!canCorrect || transcript.speakers.isEmpty)
                 .popover(isPresented: $showsSpeakers, arrowEdge: .bottom) {
-                    SpeakersPanel(transcript: transcript, rename: rename, merge: merge)
+                    SpeakersPanel(transcript: transcript, rename: rename, merge: merge, resolveSuggestion: resolveSuggestion)
                 }
             Menu(transcript.stage == .draft ? "Finalize" : "Re-Finalize", systemImage: "arrow.trianglehead.2.clockwise") {
                 Button("In \(transcript.language.name)") { refinalize(in: transcript.language) }
@@ -177,6 +179,12 @@ struct TranscriptView: View {
                 : canRefinalize
                 ? "Queue a new pass to find the Speakers and words again, keeping your corrections"
                 : "The audio is missing, so this Transcript can't be Finalized again")
+            Button(transcript.summary == nil ? "Summarize" : "Summarize Again", systemImage: "text.append") {
+                library.summarize(transcript)
+            }
+            .disabled(!canCorrect || transcript.utterances.isEmpty || library.summaries.isRunning(transcript.id))
+            .help(library.summaries.unavailability(for: transcript)?.explanation
+                ?? "Write an overview, key points and action items with Apple's on-device model. Nothing leaves your Mac.")
             Menu("Export", systemImage: "square.and.arrow.up") {
                 ForEach(ExportFormat.allCases, id: \.self) { format in
                     Button("\(format.displayName)…") { library.export(transcript, as: format) }
@@ -222,6 +230,14 @@ struct TranscriptView: View {
 
     private func rename(_ speaker: Speaker.ID, _ label: String) {
         correct("Rename Speaker") { try $0.rename(speaker: speaker, label: label) }
+    }
+
+    private func resolveSuggestion(_ speaker: Speaker.ID, accept: Bool) {
+        if accept {
+            correct("Accept Suggested Label") { try $0.acceptSuggestedLabel(speaker: speaker) }
+        } else {
+            correct("Reject Suggested Label") { try $0.rejectSuggestedLabel(speaker: speaker) }
+        }
     }
 
     private func merge(_ merged: Speaker.ID, into survivor: Speaker.ID) {
@@ -434,6 +450,7 @@ private struct UtteranceRow: View {
     let isEdited: Bool
     let canCorrect: Bool
     let rename: (Speaker.ID, String) -> Void
+    let resolveSuggestion: (Speaker.ID, _ accept: Bool) -> Void
     @State private var renaming = false
 
     var body: some View {
@@ -460,6 +477,9 @@ private struct UtteranceRow: View {
                                 .frame(width: 200)
                                 .padding(12)
                             }
+                        if speaker.isLabelSuggested, canCorrect {
+                            SuggestedLabelButtons(speaker: speaker) { resolveSuggestion(speaker.id, $0) }
+                        }
                     }
                     if isEdited {
                         Text("Edited")

@@ -36,6 +36,7 @@ struct SettingsView: View {
                 Form {
                     DictationSettingsSection()
                     LanguageSettingsSection()
+                    DictationVocabularySection()
                 }
                 .formStyle(.grouped)
                 .frame(height: 620)
@@ -86,6 +87,8 @@ private struct GeneralSettingsTab: View {
                     .foregroundStyle(.secondary)
             }
             ObsidianSettingsSection()
+            SummarySettingsSection()
+            KnownVoicesSettingsSection()
         }
         .formStyle(.grouped)
         .fixedSize(horizontal: false, vertical: true)
