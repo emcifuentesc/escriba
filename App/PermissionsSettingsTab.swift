@@ -15,16 +15,30 @@ struct PermissionsSettingsTab: View {
                     }
                 }
             } footer: {
-                Text("Escriba needs these to hear and type for you. Everything stays on this Mac.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if permissions.allGranted {
+                    HStack {
+                        Label("You're all set. Escriba has everything it needs.", systemImage: "checkmark.seal.fill")
+                            .foregroundStyle(.green)
+                        Spacer()
+                        Button("Done") { NSApp.keyWindow?.performClose(nil) }
+                            .keyboardShortcut(.defaultAction)
+                    }
+                } else {
+                    Text("Escriba needs these to hear and type for you. Everything stays on this Mac.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
         .fixedSize(horizontal: false, vertical: true)
-        .onAppear {
-            permissions.markSetupSeen()
-            permissions.refresh()
+        .onAppear { permissions.markSetupSeen() }
+        // macOS doesn't tell apps when a switch changes in System Settings, so check while this tab shows.
+        .task {
+            while !Task.isCancelled {
+                permissions.refresh()
+                try? await Task.sleep(for: .seconds(1))
+            }
         }
     }
 }

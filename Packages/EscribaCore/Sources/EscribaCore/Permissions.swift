@@ -76,8 +76,14 @@ public final class PermissionCenter {
         defaults.set(true, forKey: Self.setupSeenKey)
     }
 
+    public var allGranted: Bool {
+        Permission.allCases.allSatisfy { status(of: $0) == .granted }
+    }
+
+    /// Reads every status again. Observers hear about it only when one changed, so this can run on a timer.
     public func refresh() {
-        statuses = Self.read(from: provider)
+        let read = Self.read(from: provider)
+        if read != statuses { statuses = read }
     }
 
     public func request(_ permission: Permission) async {

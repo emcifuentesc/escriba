@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 @testable import EscribaCore
 
@@ -46,6 +47,11 @@ final class FakePermissionProvider: PermissionProvider {
         #expect(PermissionStatus(tccPreflightResult: 1) == .denied)
         #expect(PermissionStatus(tccPreflightResult: 2) == .notDetermined)
     }
+}
+
+private final class ChangeCount: @unchecked Sendable {
+    private(set) var value = 0
+    func add() { value += 1 }
 }
 
 @MainActor
@@ -96,6 +102,30 @@ final class FakePermissionProvider: PermissionProvider {
 
         let nextLaunch = PermissionCenter(provider: FakePermissionProvider(), defaults: defaults)
         #expect(!nextLaunch.needsSetupOnLaunch)
+    }
+
+    @Test func refreshLeavesObserversAloneWhenNothingChanged() {
+        let provider = FakePermissionProvider([.accessibility: .denied])
+        let center = PermissionCenter(provider: provider, defaults: defaults)
+        let changes = ChangeCount()
+        withObservationTracking { _ = center.statuses } onChange: { changes.add() }
+
+        center.refresh()
+        #expect(changes.value == 0)
+
+        provider.statuses[.accessibility] = .granted
+        center.refresh()
+        #expect(changes.value == 1)
+    }
+
+    @Test func allGrantedOnlyWhenEveryPermissionIs() {
+        let provider = FakePermissionProvider([.microphone: .granted, .systemAudio: .granted, .accessibility: .denied])
+        let center = PermissionCenter(provider: provider, defaults: defaults)
+        #expect(!center.allGranted)
+
+        provider.statuses[.accessibility] = .granted
+        center.refresh()
+        #expect(center.allGranted)
     }
 
     @Test func setupIsSkippedWhenEverythingIsAlreadyGranted() {
