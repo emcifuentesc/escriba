@@ -125,11 +125,7 @@ jobs:
           NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: |
           dmg="$RUNNER_TEMP/${{ steps.version.outputs.dmg }}"
-          stage=$RUNNER_TEMP/dmg
-          mkdir "$stage"
-          ditto "${{ steps.app.outputs.path }}" "$stage/Escriba.app"
-          ln -s /Applications "$stage/Applications"
-          hdiutil create -volname Escriba -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"
+          scripts/release/make-dmg.sh "${{ steps.app.outputs.path }}" "$dmg"
           codesign --force --timestamp --sign "$SIGNING_IDENTITY" "$dmg"
           scripts/release/notarize.sh "$dmg"
           xcrun stapler staple "$dmg"
