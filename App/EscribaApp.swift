@@ -231,12 +231,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "This Mac isn't supported"
-        alert.informativeText = "Escriba needs an Apple M3 chip or later. On this Mac it may be slow or fail to transcribe."
+        alert.messageText = "Escriba hasn't been tested on this Mac"
+        alert.informativeText = "Escriba is tested on Macs with an Apple M3 chip or later. It hasn't been validated on this one yet, so it may be slower or not fully work."
+        alert.addButton(withTitle: "Continue")
         alert.addButton(withTitle: "Quit")
-        alert.addButton(withTitle: "Try Anyway")
 
-        if alert.runModal() == .alertSecondButtonReturn {
+        if alert.runModal() == .alertFirstButtonReturn {
             chipCheck.tryAnyway()
         } else {
             NSApp.terminate(nil)
