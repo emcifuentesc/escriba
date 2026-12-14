@@ -184,10 +184,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             library.summarize(transcript)
         }
         // `-SelectTranscript <id>[,<id>…]` at launch opens the Library on the first and moves to each next one every
-        // 3 s, so a trial run can show Transcripts, and switch between them, without clicking.
+        // 3 s, so a trial run can show Transcripts, and switch between them, without clicking. With
+        // `-SelectTogether YES` it selects them all at once instead, as Shift-click does.
         let ids = (UserDefaults.standard.string(forKey: "SelectTranscript") ?? "")
             .split(separator: ",").compactMap { UUID(uuidString: String($0)) }
-        if !ids.isEmpty {
+        if UserDefaults.standard.bool(forKey: "SelectTogether"), let first = ids.first {
+            library.show(first)
+            library.selectedIDs = Set(ids)
+        } else if !ids.isEmpty {
             Task { [library] in
                 for (index, id) in ids.enumerated() {
                     if index > 0 { try? await Task.sleep(for: .seconds(3)) }
