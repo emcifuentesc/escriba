@@ -18,7 +18,8 @@ struct DictationVocabularySection: View {
                     TextField("Written", text: $replacement.written, prompt: Text("Write"))
                         .labelsHidden()
                     Button("Remove", systemImage: "minus.circle") {
-                        dictation.vocabulary.replacements.removeAll { $0.id == replacement.id }
+                        let id = replacement.id
+                        dictation.vocabulary.replacements.removeAll { $0.id == id }
                     }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
