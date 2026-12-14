@@ -96,9 +96,9 @@ final class DictationFeature {
         }
     }
 
-    /// Installs the hotkey tap once Accessibility is granted; safe to call repeatedly.
+    /// Installs the hotkey tap once Accessibility is granted; safe to call repeatedly. A trial run never installs it.
     func refresh() {
-        guard permissions.status(of: .accessibility) == .granted else { return }
+        guard !TrialRun.isActive, permissions.status(of: .accessibility) == .granted else { return }
         monitor.start()
     }
 }

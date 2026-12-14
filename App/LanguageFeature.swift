@@ -36,6 +36,7 @@ final class LanguageFeature {
     }
 
     func start() {
+        guard !TrialRun.isActive else { return }
         if !monitor.start() {
             Logger(subsystem: "com.emcifuentesc.Escriba", category: "language")
                 .error("The language shortcut \(self.shortcut.title, privacy: .public) is taken by another app")
