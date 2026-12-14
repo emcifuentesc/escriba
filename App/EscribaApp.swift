@@ -161,6 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        ShortcutsDependencies.register(self)
         checkChip()
         modelState.provision()
         language.start()
@@ -205,7 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let log = Logger(subsystem: "com.emcifuentesc.Escriba", category: "live-session")
 
     private func startLiveSession(on wanted: String) {
-        guard let app = SourceAppCatalog.running().first(where: { $0.bundleID == wanted || String($0.id) == wanted }) else {
+        guard let app = SourceAppCatalog.app(wanted, in: SourceAppCatalog.running()) else {
             library.failure = "No Source App matches \(wanted)."
             Self.log.error("No Source App matches \(wanted, privacy: .public)")
             return
