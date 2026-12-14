@@ -1,8 +1,9 @@
 name: CI
 
+# Runs on pull requests only. Free macOS runners are scarce, so a pull request takes one macOS job, and none when it
+# changes only documentation. Merges to main aren't tested again here; the Release workflow runs the tests before it
+# builds a release.
 on:
-  push:
-    branches: [main]
   pull_request:
 
 concurrency:
@@ -10,18 +11,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  core-tests:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Look for changes beyond documentation
+        id: diff
+        run: |
+          changed=$(git diff --name-only "${{ github.event.pull_request.base.sha }}" HEAD)
+          printf '%s\n' "$changed"
+          if grep -qvE '\.md$|^docs/' <<<"$changed"; then
+            echo "code=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "code=false" >>"$GITHUB_OUTPUT"
+          fi
+
+  # The one required check. When it's skipped for a documentation-only pull request, it counts as passing.
+  checks:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Test EscribaCore
         working-directory: Packages/EscribaCore
         run: swift test
-
-  app-build:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate project

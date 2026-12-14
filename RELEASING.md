@@ -9,6 +9,8 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
+Every release run first runs the EscribaCore tests on the tagged commit. CI tests pull requests only, so this is where `main` itself is tested. A failure stops the release before anything is built.
+
 The tag sets the version (`CFBundleShortVersionString`, without the `v`). The build number (`CFBundleVersion`) is the workflow's run number, so it only goes up. Sparkle compares build numbers, not versions.
 
 A final release, such as `v0.2.0`:
