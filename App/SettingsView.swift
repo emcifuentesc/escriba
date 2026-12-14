@@ -87,6 +87,7 @@ private struct GeneralSettingsTab: View {
             }
             ObsidianSettingsSection()
             SummarySettingsSection()
+            KnownVoicesSettingsSection()
         }
         .formStyle(.grouped)
         .fixedSize(horizontal: false, vertical: true)

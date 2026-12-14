@@ -34,7 +34,8 @@ public enum ObsidianNote {
 
     /// With `wikilinks`, each Speaker Label becomes `[[Label]]`, so the person's note backlinks to every Transcript
     /// they spoke in. Generic "Speaker N" names and Me stay plain: linking them would create notes for nobody, and
-    /// a note for the user that every Live Session backlinks to.
+    /// a note for the user that every Live Session backlinks to. A suggested label stays plain until the user accepts
+    /// it, so a wrong guess never backlinks to someone's note.
     public static func render(_ transcript: Transcript, source: Source, wikilinks: Bool, timeZone: TimeZone = .current) -> String {
         let speakers = transcript.utterances.map(\.speaker).uniqued().map { transcript.speaker($0) ?? Speaker(id: $0) }
         let frontmatter = [
@@ -89,7 +90,7 @@ public enum ObsidianNote {
     }
 
     private static func link(_ speaker: Speaker) -> String {
-        guard let label = speaker.label, speaker.role != .me,
+        guard let label = speaker.label, speaker.role != .me, !speaker.isLabelSuggested,
               label.wholeMatch(of: /[^\\\/:*?"<>|\[\]#^\p{Cc}]+/) != nil else { return speaker.name }
         return "[[\(label)]]"
     }
