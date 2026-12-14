@@ -200,4 +200,15 @@ public struct DictationSettings {
     }
 
     static let playsSoundsKey = "dictation.playsSounds"
+
+    /// Damaged values fall back to an empty vocabulary with Spoken Commands off.
+    public var vocabulary: DictationVocabulary {
+        get {
+            defaults.data(forKey: Self.vocabularyKey)
+                .flatMap { try? JSONDecoder().decode(DictationVocabulary.self, from: $0) } ?? DictationVocabulary()
+        }
+        nonmutating set { defaults.set(try? JSONEncoder().encode(newValue), forKey: Self.vocabularyKey) }
+    }
+
+    static let vocabularyKey = "dictation.vocabulary"
 }

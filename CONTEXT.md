@@ -21,6 +21,16 @@ _Avoid_: Text-to-speech, TTS (that is the opposite direction and out of scope)
 **Dictation Shortcut**:
 What the user holds, or double-taps, to dictate: a modifier key on its own (Right ⌘, fn) or a key held with ⌘, ⌃ or ⌥ (⌃⌥Space). Recorded in Settings. A combination's keystrokes never reach the app being dictated into.
 
+**Vocabulary**:
+The user's **Replacements** and **Spoken Commands**. They change a **Dictation**'s text after transcription and before it's inserted.
+
+**Replacement**:
+A spoken word or phrase and how to write it ("escriba" → "Escriba"). It matches whole words, in any case.
+_Avoid_: Custom word, dictionary entry
+
+**Spoken Command**:
+A word said during **Dictation** that writes punctuation or a line break instead ("comma", "new line", "punto"). Each language has its own words; with **Auto**, every language's words apply. They're off until the user turns them on, since the model already punctuates.
+
 **Source App**:
 The single app (Zoom, a browser, Teams…) whose audio a **Live Session** captures as the system track. Other apps' sound is ignored.
 _Avoid_: Target, tapped process
@@ -108,6 +118,7 @@ _Avoid_: Jobs, batch
 - A **File Transcription** produces exactly one **Transcript**
 - A **Live Session** produces exactly one **Transcript**
 - **Dictation** produces inserted text, not a **Transcript**
+- The **Vocabulary** applies to **Dictation** only. **Transcripts** keep the words the model wrote
 - A **Transcript** has one or more **Speakers**. Each **Speaker** may have one **Speaker Label**
 - A **Live Session** **Transcript** always includes **Me**. A **File Transcription** **Transcript** never does automatically
 - The **Library** holds every **Transcript**; a **Live Session**'s audio lives in the **Library**, while a **File Transcription** only points to its **Original File**
