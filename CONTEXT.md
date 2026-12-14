@@ -71,6 +71,10 @@ A user correction that combines two **Speakers** diarization wrongly split into 
 **Reassign**:
 A user correction that moves one **Utterance** to a different **Speaker**.
 
+**Summary**:
+What a **Transcript** says, written on the Mac by Apple's on-device language model: a short overview, key points, and action items. An action item has an owner only when it is a **Speaker Label** or **Me**.
+_Avoid_: Minutes, recap, notes
+
 **Me**:
 The **Speaker** for the microphone track of a **Live Session**. It is labeled automatically and never inferred by diarization.
 

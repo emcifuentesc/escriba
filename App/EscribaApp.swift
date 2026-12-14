@@ -177,6 +177,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
            let transcript = library.transcripts.first(where: { $0.id == id }) {
             library.sendToObsidian(transcript)
         }
+        // `-SummarizeTranscript <Transcript id>` at launch summarizes it, so a trial run can drive it without clicking.
+        if let id = UserDefaults.standard.string(forKey: "SummarizeTranscript").flatMap(UUID.init(uuidString:)),
+           let transcript = library.transcripts.first(where: { $0.id == id }) {
+            library.summarize(transcript)
+        }
         // `-SelectTranscript <id>[,<id>…]` at launch opens the Library on the first and moves to each next one every
         // 3 s, so a trial run can show Transcripts, and switch between them, without clicking.
         let ids = (UserDefaults.standard.string(forKey: "SelectTranscript") ?? "")
