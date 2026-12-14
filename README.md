@@ -15,7 +15,7 @@ Escriba is free and open source under the MIT License.
 
 ## Install
 
-Escriba needs macOS 26 or later and Apple Silicon. M3 and later are officially supported; on older chips Escriba warns you and offers "Try Anyway".
+Escriba needs macOS 26 or later and Apple Silicon. It's tested on M3 and later. On earlier chips it hasn't been validated yet, so it may be slower or not fully work; Escriba tells you once and lets you continue.
 
 With [Homebrew](https://brew.sh):
 
