@@ -159,6 +159,7 @@ jobs:
         if: steps.version.outputs.mode != 'dryrun'
         env:
           SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           dmg_name="${{ steps.version.outputs.dmg }}"
           version="${{ steps.version.outputs.version }}"
@@ -166,9 +167,11 @@ jobs:
           signature=$(printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | "$sign_update" --ed-key-file - "$RUNNER_TEMP/$dmg_name")
           scripts/release/verify-ed-signature.sh "$RUNNER_TEMP/$dmg_name" \
             "$(sed -n 's/.*sparkle:edSignature="\([^"]*\)".*/\1/p' <<<"$signature")"
+          scripts/release/release-notes.sh "v$version" >"$RUNNER_TEMP/release-notes.md"
+          cat "$RUNNER_TEMP/release-notes.md"
           scripts/release/appcast.sh "$version" "${{ steps.version.outputs.build }}" \
             "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$dmg_name" "$signature" \
-            >"$RUNNER_TEMP/appcast.xml"
+            "$RUNNER_TEMP/release-notes.md" >"$RUNNER_TEMP/appcast.xml"
           printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | "$sign_update" --ed-key-file - "$RUNNER_TEMP/appcast.xml"
           cat "$RUNNER_TEMP/appcast.xml"
 
