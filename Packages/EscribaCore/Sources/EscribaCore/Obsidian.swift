@@ -1,6 +1,7 @@
 import Foundation
 
-/// A Transcript rendered as an Obsidian note: YAML frontmatter, then one paragraph per Utterance.
+/// A Transcript rendered as an Obsidian note: YAML frontmatter, its Summary if it has one, then one paragraph per
+/// Utterance.
 public enum ObsidianNote {
     /// The frontmatter key holding the Transcript's id. Re-sending finds the note by it, so a renamed Transcript
     /// replaces its earlier note instead of leaving a second one.
@@ -53,7 +54,12 @@ public enum ObsidianNote {
             let speaker = transcript.speaker(utterance.speaker) ?? Speaker(id: utterance.speaker)
             return "**\(wikilinks ? link(speaker) : speaker.name)** [\(Exporter.clock(utterance.start))]: \(utterance.text)"
         }
-        return frontmatter.joined(separator: "\n") + "\n\n" + (["# \(transcript.title)"] + paragraphs).joined(separator: "\n\n") + "\n"
+        let summary = Exporter.summaryBlocks(transcript) { owner in
+            guard wikilinks, let speaker = transcript.speakers.first(where: { $0.name == owner }) else { return owner }
+            return link(speaker)
+        }
+        let body = ["# \(transcript.title)"] + summary + paragraphs
+        return frontmatter.joined(separator: "\n") + "\n\n" + body.joined(separator: "\n\n") + "\n"
     }
 
     /// `YYYY-MM-DD <title> (<first 8 of the id>).md`. The title loses the characters file systems and Obsidian links

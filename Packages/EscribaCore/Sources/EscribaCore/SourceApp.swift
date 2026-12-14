@@ -21,6 +21,9 @@ public struct SourceApp: Sendable, Hashable, Identifiable {
         self.processObjects = processObjects
         self.isPlaying = isPlaying
     }
+
+    /// Names the app across launches by its bundle ID, or by its process ID when it has none.
+    public var reference: String { bundleID ?? String(id) }
 }
 
 /// A process Core Audio knows about, and the app it plays for.
@@ -55,6 +58,17 @@ public enum SourceAppCatalog {
     /// The apps a Live Session can capture right now, those playing sound first, then by name.
     public static func running() -> [SourceApp] {
         sourceApps(from: AudioProcessList.read(), excluding: ProcessInfo.processInfo.processIdentifier)
+    }
+
+    /// The app a bundle ID or process ID names, as `SourceApp.reference` gives them.
+    public static func app(_ reference: String, in apps: [SourceApp]) -> SourceApp? {
+        apps.first { $0.bundleID == reference || String($0.id) == reference }
+    }
+
+    /// The Source App to capture when none is named: the one app playing sound, if only one is.
+    public static func onlyPlaying(in apps: [SourceApp]) -> SourceApp? {
+        let playing = apps.filter(\.isPlaying)
+        return playing.count == 1 ? playing[0] : nil
     }
 
     /// Groups processes by the app they play for. Apps are listed whether or not they play; anything else, such as a

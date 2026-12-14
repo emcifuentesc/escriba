@@ -51,6 +51,14 @@ final class ModelState {
         }
     }
 
+    /// The model isn't published or failed to download or load, so nothing can be transcribed until the user acts.
+    var isUnavailable: Bool {
+        switch phase {
+        case .notPublished, .failed: true
+        case .checking, .downloading, .loading, .ready: false
+        }
+    }
+
     func provision() {
         let previous = provisioning
         previous?.cancel()

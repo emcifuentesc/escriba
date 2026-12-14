@@ -82,6 +82,7 @@ struct TranscriptView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     header
                     Divider()
+                    SummarySection(transcript: transcript)
                     if transcript.utterances.isEmpty {
                         Text(live != nil ? "Listening. Utterances appear here as people pause."
                             : isInterrupted ? "Recover to transcribe what was recorded."
@@ -178,6 +179,12 @@ struct TranscriptView: View {
                 : canRefinalize
                 ? "Queue a new pass to find the Speakers and words again, keeping your corrections"
                 : "The audio is missing, so this Transcript can't be Finalized again")
+            Button(transcript.summary == nil ? "Summarize" : "Summarize Again", systemImage: "text.append") {
+                library.summarize(transcript)
+            }
+            .disabled(!canCorrect || transcript.utterances.isEmpty || library.summaries.isRunning(transcript.id))
+            .help(library.summaries.unavailability(for: transcript)?.explanation
+                ?? "Write an overview, key points and action items with Apple's on-device model. Nothing leaves your Mac.")
             Menu("Export", systemImage: "square.and.arrow.up") {
                 ForEach(ExportFormat.allCases, id: \.self) { format in
                     Button("\(format.displayName)…") { library.export(transcript, as: format) }

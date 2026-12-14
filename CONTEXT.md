@@ -71,6 +71,10 @@ A user correction that combines two **Speakers** diarization wrongly split into 
 **Reassign**:
 A user correction that moves one **Utterance** to a different **Speaker**.
 
+**Summary**:
+What a **Transcript** says, written on the Mac by Apple's on-device language model: a short overview, key points, and action items. An action item has an owner only when it is a **Speaker Label** or **Me**.
+_Avoid_: Minutes, recap, notes
+
 **Known Voice**:
 A person the user has labeled, recognized by the voices of the **Speakers** carrying their **Speaker Label** across the **Library**. Escriba suggests that label for a new **Speaker** who sounds like them; the user accepts, changes or rejects the suggestion. Forgetting a Known Voice keeps the labels already given.
 _Avoid_: Voice profile, enrollment

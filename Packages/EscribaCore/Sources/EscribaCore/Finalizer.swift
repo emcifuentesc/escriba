@@ -122,7 +122,8 @@ public struct Finalizer: Sendable {
             speakers: speakers,
             utterances: utterances,
             originalFileBookmark: prior.originalFileBookmark,
-            libraryTracks: prior.libraryTracks
+            libraryTracks: prior.libraryTracks,
+            summary: prior.summary
         )
     }
 

@@ -86,6 +86,7 @@ private struct GeneralSettingsTab: View {
                     .foregroundStyle(.secondary)
             }
             ObsidianSettingsSection()
+            SummarySettingsSection()
             KnownVoicesSettingsSection()
         }
         .formStyle(.grouped)

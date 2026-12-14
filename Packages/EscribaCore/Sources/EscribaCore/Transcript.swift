@@ -25,6 +25,8 @@ public struct Transcript: Sendable, Equatable, Identifiable, Codable {
     public let originalFileBookmark: Data?
     /// The recorded tracks of a Live Session, kept in the Library. Empty for a File Transcription.
     public let libraryTracks: [LibraryTrack]
+    /// Nil until the user summarizes the Transcript. Re-Finalize keeps it.
+    public var summary: Summary?
 
     public init(
         id: UUID = UUID(),
@@ -36,7 +38,8 @@ public struct Transcript: Sendable, Equatable, Identifiable, Codable {
         utterances: [Utterance] = [],
         corrections: Corrections = Corrections(),
         originalFileBookmark: Data? = nil,
-        libraryTracks: [LibraryTrack] = []
+        libraryTracks: [LibraryTrack] = [],
+        summary: Summary? = nil
     ) {
         self.id = id
         self.title = title
@@ -48,6 +51,7 @@ public struct Transcript: Sendable, Equatable, Identifiable, Codable {
         self.corrections = corrections
         self.originalFileBookmark = originalFileBookmark
         self.libraryTracks = libraryTracks
+        self.summary = summary
     }
 
     public var duration: TimeInterval { utterances.last?.end ?? 0 }
