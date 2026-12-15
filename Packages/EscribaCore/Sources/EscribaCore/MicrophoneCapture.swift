@@ -39,7 +39,7 @@ public final class MicrophoneStream {
     /// How long a running stream may go without a buffer before it counts as stalled.
     public static let stallAfter: Duration = .seconds(2)
 
-    private let engine = AVAudioEngine()
+    let engine = AVAudioEngine()
     private let voiceProcessing: Bool
     private let liveness = Liveness()
     private var running: (onSamples: @Sendable ([Float]) -> Void, onRestart: @MainActor () -> Void)?
