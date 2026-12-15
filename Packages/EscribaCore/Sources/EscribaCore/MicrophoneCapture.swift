@@ -98,7 +98,9 @@ public final class MicrophoneStream {
                 Self.log.error("Recording the microphone without voice processing: \(error, privacy: .public)")
             }
         }
-        let inputFormat = input.outputFormat(forBus: 0)
+        // The output format keeps the old sample rate after the input device changes, and installTap raises an
+        // exception, which Swift can't catch, on a tap that doesn't match the device.
+        let inputFormat = input.inputFormat(forBus: 0)
         guard let resampler = MonoResampler(from: inputFormat) else {
             throw MicrophoneCaptureError.unsupportedFormat(inputFormat.description)
         }
