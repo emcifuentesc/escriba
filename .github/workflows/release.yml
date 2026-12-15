@@ -41,6 +41,11 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_27.2.app
           xcodebuild -version
 
+      # CI doesn't test main after a merge, so a release runs the tests on the commit it builds.
+      - name: Test EscribaCore
+        working-directory: Packages/EscribaCore
+        run: swift test
+
       - name: Decide version
         id: version
         run: |
