@@ -32,6 +32,14 @@ enum GoldenAudio {
         let description: String
     }
 
+    /// The 2.15B model takes about three times as long as Nano, so its Dictation target is looser.
+    static let dictationLatencyTarget: Duration = {
+        guard case .success(let folder) = modelFolder,
+              let size = try? FileManager.default.attributesOfItem(atPath: folder.appending(path: "weights.bin").path)[.size] as? Int64
+        else { return .milliseconds(150) }
+        return .milliseconds(size > 1_000_000_000 ? 200 : 150)
+    }()
+
     static func fixture(_ name: String) throws -> GoldenFixture {
         try #require(GoldenFixture.all.first { $0.name == name }, "no fixture \(name) in \(directory.path)")
     }

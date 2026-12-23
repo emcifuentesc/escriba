@@ -138,6 +138,23 @@ import Testing
         try expectBundleMatchesContents()
     }
 
+    @Test func storeTellsAnUnfinishedDownloadFromACompleteOneAndDeletesBoth() async throws {
+        let store = ModelStore(modelsDirectory: modelsDirectory)
+        #expect(store.state(of: manifest) == .none)
+
+        http.queue(.dropAfter(4_000), for: "weights.bin")
+        _ = try? await provisioner().ensureModel()
+        #expect(store.state(of: manifest) == .partial)
+
+        _ = try await provisioner().ensureModel()
+        #expect(store.state(of: manifest) == .complete)
+
+        try store.delete(manifest)
+        #expect(store.state(of: manifest) == .none)
+        #expect(!FileManager.default.fileExists(atPath: bundleFolder.path))
+        try store.delete(manifest)
+    }
+
     @Test func customFolderIsUsedInsteadOfDownloading() async throws {
         let custom = modelsDirectory.appending(path: "custom")
         try FileManager.default.createDirectory(at: custom, withIntermediateDirectories: true)

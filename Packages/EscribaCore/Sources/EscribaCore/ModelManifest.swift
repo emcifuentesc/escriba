@@ -1,6 +1,6 @@
 import Foundation
 
-/// The pinned model bundle the app downloads, as described by `model-manifest.json`.
+/// A pinned model bundle the app downloads, as described by its `SpeechModel`'s manifest.
 public struct ModelManifest: Sendable, Equatable {
     public struct File: Sendable, Equatable {
         public let path: String
@@ -26,10 +26,12 @@ public struct ModelManifest: Sendable, Equatable {
         case published(PinnedRevision)
     }
 
-    /// The cohere-metal commit that exported the bundle. The app must pin the same commit.
+    /// The cohere-metal commit the bundle is checked with, whose `tools/export.py` writes these weights. The app must
+    /// pin the same commit.
     public let cohereMetalCommit: String
     public let publication: Publication
     public let files: [File]
+    public var totalSize: Int64 { files.reduce(0) { $0 + $1.size } }
 
     public init(json: Data) throws(ModelManifestError) {
         let raw: RawManifest

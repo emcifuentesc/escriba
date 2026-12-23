@@ -70,6 +70,7 @@ private struct GeneralSettingsTab: View {
                 if case .failed = model.phase {
                     Button("Try Again") { model.provision() }
                 }
+                ForEach(SpeechModel.allCases, id: \.self) { SpeechModelRow(speechModel: $0) }
                 LabeledContent("Custom model folder") {
                     HStack {
                         Text(model.customFolder?.path(percentEncoded: false) ?? "None")
@@ -82,7 +83,7 @@ private struct GeneralSettingsTab: View {
                         }
                     }
                 }
-                Text("A folder with a bundle exported by cohere-metal. When set, Escriba uses it instead of downloading the model.")
+                Text("A folder with a bundle exported by cohere-metal. When set, Escriba uses it instead of the models above.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

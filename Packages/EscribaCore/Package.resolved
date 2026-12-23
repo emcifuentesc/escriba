@@ -6,7 +6,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/BradleyFarquharson/cohere-metal",
       "state" : {
-        "revision" : "03ee5b8c0597c8bd414875944ddacbac96985d58"
+        "revision" : "6a63cfa0d53b4153ec0430e861e3fc058f007e48"
       }
     },
     {
