@@ -231,8 +231,7 @@ struct LiveSessionMenu: View {
         switch liveSession.state {
         case .idle:
             Button("Start Live Session…") {
-                openWindow(id: LiveSessionWindow.windowID)
-                NSApp.activate()
+                AppSwitcherPresence.open { openWindow(id: LiveSessionWindow.windowID) }
             }
         case .recording(_, _, let silence):
             Text("Recording \(name) in \(recording?.language.name ?? "")")

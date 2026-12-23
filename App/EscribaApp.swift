@@ -116,8 +116,7 @@ private struct MenuBarMenu: View {
     }
 
     private func open(_ windowID: String) {
-        openWindow(id: windowID)
-        NSApp.activate()
+        AppSwitcherPresence.open { openWindow(id: windowID) }
     }
 }
 

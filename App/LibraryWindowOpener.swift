@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 /// Opens the Library window whenever `LibraryModel` asks, such as for a file opened from Finder while the window is
@@ -9,8 +8,7 @@ struct LibraryWindowOpener: ViewModifier {
 
     func body(content: Content) -> some View {
         content.onChange(of: library.windowRequests) {
-            openWindow(id: LibraryView.windowID)
-            NSApp.activate()
+            AppSwitcherPresence.open { openWindow(id: LibraryView.windowID) }
         }
     }
 }
