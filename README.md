@@ -35,17 +35,19 @@ On first launch Escriba asks for Microphone, System Audio Recording and Accessib
 
 ## Transcribe a file
 
-Choose Transcribe File… from the menu bar, or drop files on the Library window. Files queue up and are transcribed one after another; the Library shows progress. Open a Transcript to read it, play it back from any point, correct Speakers, and export it.
+Choose Transcribe File… from the menu bar, or drop files on the Library window. If you know how many people speak, you can say so there. Files queue up and are transcribed one after another; the Library shows progress. Open a Transcript to read it, play it back from any point, correct Speakers, and export it.
 
 ## Live Session
 
-Choose Start Live Session… from the menu, pick the Source App (apps playing sound are listed first) and the language, and start. Escriba records only that app's sound, plus your microphone, each to its own file in the Library as it goes. A browser is captured as a whole, every tab included. The language is pre-filled from the Active Language and stays fixed for the session. While recording, the menu bar icon turns into a record symbol with the elapsed time. Stop Live Session in the menu Finalizes the recording: your microphone is always Me, and the Source App's voices are diarized into Speakers. A Live Session needs Microphone and System Audio Recording access. When the input device changes mid-session, say headphones connect or switch profiles, recording carries on from the new default input. If the microphone still sends no audio for 2 seconds, a warning appears above the Dock and in the menu, and the session goes on with the Source App. A session whose microphone recorded nothing Finalizes with the Source App's Speakers alone.
+Choose Start Live Session… from the menu, pick the Source App (apps playing sound are listed first) and the language, and start. Escriba records only that app's sound, plus your microphone, each to its own file in the Library as it goes. A browser is captured as a whole, every tab included. The language is pre-filled from the Active Language and stays fixed for the session. If you know how many other people will speak, you can say so. While recording, the menu bar icon turns into a record symbol with the elapsed time. Stop Live Session in the menu Finalizes the recording: your microphone is always Me, and the Source App's voices are diarized into Speakers. A Live Session needs Microphone and System Audio Recording access. When the input device changes mid-session, say headphones connect or switch profiles, recording carries on from the new default input. If the microphone still sends no audio for 2 seconds, a warning appears above the Dock and in the menu, and the session goes on with the Source App. A session whose microphone recorded nothing Finalizes with the Source App's Speakers alone.
 
 ## Correcting Speakers
 
 In a Finalized Transcript, click a Speaker's name to give it a Speaker Label, or open Speakers in the toolbar to label them all and Merge Speakers that diarization split. Right-click an Utterance to Reassign it to another Speaker or to edit its text; an edited Utterance plays from its start, since its word timings no longer match. Corrections are kept in the Library, appear in every Export, and can be undone with ⌘Z. Me can be labeled but never merged with the Source App's Speakers.
 
-Re-Finalize, in the same or another language, queues a new pass over the audio. When it finishes, labels follow each voice to its new Speaker, and merges, reassignments and text edits follow their time range. If anything can't be carried over (an edit, after a change of language, or a voice that no longer matches), Escriba lists it and asks before replacing the Transcript.
+If diarization took two people for one, choose the Number of Speakers in the Transcript's Re-Finalize menu.
+
+Re-Finalize, in the same or another language or with another Number of Speakers, queues a new pass over the audio. When it finishes, labels follow each voice to its new Speaker, and merges, reassignments and text edits follow their time range. If anything can't be carried over (an edit, after a change of language, or a voice that no longer matches), Escriba lists it and asks before replacing the Transcript.
 
 ## Dictation
 

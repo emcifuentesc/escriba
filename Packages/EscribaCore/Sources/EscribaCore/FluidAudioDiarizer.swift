@@ -30,10 +30,10 @@ public actor FluidAudioDiarizer: Diarizer {
         _ = try await pipeline(progress: progress)
     }
 
-    public func diarize(_ samples: [Float], progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
+    public func diarize(_ samples: [Float], speakerCount: Int?, progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
         let pipeline = try await pipeline(progress: { _ in })
         return try await withTaskExecutorPreference(Self.executor) {
-            try await pipeline.diarize(samples, progress: progress)
+            try await pipeline.diarize(samples, speakerCount: speakerCount, progress: progress)
         }
     }
 
@@ -51,31 +51,50 @@ public actor FluidAudioDiarizer: Diarizer {
         }
     }
 
-    /// FluidAudio's manager isn't marked Sendable, but it only writes its state in `initialize`, before it is shared.
+    /// FluidAudio's models aren't marked Sendable, but nothing writes to them once they are loaded.
     private struct Pipeline: @unchecked Sendable {
-        let manager: OfflineDiarizerManager
+        let models: OfflineDiarizerModels
 
         static func load(from directory: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> Pipeline {
             let models = try await OfflineDiarizerModels.load(from: directory) { progress($0.fractionCompleted) }
-            let manager = OfflineDiarizerManager(config: config)
-            manager.initialize(models: models)
-            return Pipeline(manager: manager)
+            return Pipeline(models: models)
         }
 
         /// VBx's prior was tuned in pyannote's recipe with a segmentation window every 1 s. FluidAudio steps every
         /// 2 s for speed, which halves the embeddings, so each one counts twice as much here (Fa 0.07 → 0.14).
         /// Otherwise a voice with a single short turn has too little evidence and is merged into another voice.
-        static var config: OfflineDiarizerConfig {
-            var config = OfflineDiarizerConfig()
-            config.clustering.warmStartFa = 2 * OfflineDiarizerConfig.Clustering.community.warmStartFa
-            return config
-        }
+        ///
+        /// The later values hear more and more voices. They are for finding as many as the user counted.
+        private static let evidenceWeights = [2, 3, 4, 6].map { $0 * OfflineDiarizerConfig.Clustering.community.warmStartFa }
 
-        func diarize(_ samples: [Float], progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
-            let result = try await manager.process(audio: samples) { done, total in
+        /// Seconds a voice must speak to count as one of the user's Speakers. Less is often a scrap of another voice.
+        private static let minSpeech: TimeInterval = 5
+
+        func diarize(_ samples: [Float], speakerCount: Int?, progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
+            let prepared = try await manager(evidenceWeight: Self.evidenceWeights[0]).prepare(audio: samples) { done, total in
                 progress(Double(done) / Double(max(total, 1)))
             }
-            return Diarization(
+            var heard = Self.diarization(try manager(evidenceWeight: Self.evidenceWeights[0]).cluster(prepared))
+            guard let speakerCount else { return heard }
+            // FluidAudio can be given the count too, but it then clusters again with K-means, which mixed up voices it
+            // had told apart (ADR 0004).
+            for weight in Self.evidenceWeights.dropFirst() where heard.spoken.values.count(where: { $0 >= Self.minSpeech }) < speakerCount {
+                try Task.checkCancellation()
+                heard = Self.diarization(try manager(evidenceWeight: weight).cluster(prepared))
+            }
+            return heard.merged(downTo: speakerCount)
+        }
+
+        private func manager(evidenceWeight: Double) -> OfflineDiarizerManager {
+            var config = OfflineDiarizerConfig()
+            config.clustering.warmStartFa = evidenceWeight
+            let manager = OfflineDiarizerManager(config: config)
+            manager.initialize(models: models)
+            return manager
+        }
+
+        private static func diarization(_ result: DiarizationResult) -> Diarization {
+            Diarization(
                 turns: result.segments.map {
                     Diarization.Turn(speakerKey: $0.speakerId, start: TimeInterval($0.startTimeSeconds), end: TimeInterval($0.endTimeSeconds))
                 },

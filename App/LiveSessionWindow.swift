@@ -15,6 +15,7 @@ struct LiveSessionWindow: View {
     @State private var apps: [SourceApp] = []
     @State private var selection: SourceApp.ID?
     @State private var language: Language = .auto
+    @State private var speakerCount: Int?
     @State private var failure: String?
     @State private var outputRoute = AudioOutputRoute.other
 
@@ -36,6 +37,7 @@ struct LiveSessionWindow: View {
                 Text("Only this app's sound is recorded. Browsers are captured as a whole: sound from every tab is recorded.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -47,12 +49,22 @@ struct LiveSessionWindow: View {
                 Text("The language stays fixed for the whole session, even if you switch the Dictation language.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Other people speaking", selection: $speakerCount) { SpeakerCountOptions(besidesMe: false) }
+                Text("Optional. If you know how many people will speak, not counting you, Escriba is less likely to take two of them for one.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if outputRoute == .builtInSpeakers {
                 Label("Sound is playing through the Mac's speakers. Use headphones to keep other voices out of your microphone.", systemImage: "headphones")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if !liveSession.missingPermissions.isEmpty {
@@ -61,6 +73,7 @@ struct LiveSessionWindow: View {
                         "A Live Session needs \(liveSession.missingPermissions.map(\.title).formatted(.list(type: .and))).",
                         systemImage: "exclamationmark.triangle"
                     )
+                    .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Button("Set Up Permissions…") {
                         navigation.show(.permissions, with: openSettings)
@@ -84,6 +97,7 @@ struct LiveSessionWindow: View {
         .frame(width: 480)
         .onAppear {
             language = activeLanguage.active.language
+            speakerCount = nil
             failure = nil
             liveSession.permissions.refresh()
             NSApp.activate()
@@ -102,7 +116,7 @@ struct LiveSessionWindow: View {
     private func start() {
         guard let app = selectedApp else { return }
         do {
-            try liveSession.start(app, language: language)
+            try liveSession.start(app, language: language, speakerCount: speakerCount)
             dismiss()
         } catch {
             failure = error.localizedDescription

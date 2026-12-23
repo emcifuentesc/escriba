@@ -215,6 +215,7 @@ final class TranscriptRecord {
             corrections: content.corrections,
             originalFileBookmark: originalFileBookmark,
             libraryTracks: tracks,
+            speakerCount: content.speakerCount,
             summary: content.summary
         )
     }
@@ -238,6 +239,7 @@ final class TranscriptRecord {
         let speakers: [Speaker]
         let utterances: [Utterance]
         let corrections: Corrections
+        let speakerCount: Int?
         /// Nil until summarized, and for records stored before summaries existed.
         let summary: Summary?
 
@@ -246,6 +248,7 @@ final class TranscriptRecord {
             speakers = transcript.speakers
             utterances = transcript.utterances
             corrections = transcript.corrections
+            speakerCount = transcript.speakerCount
             summary = transcript.summary
         }
 
@@ -255,6 +258,7 @@ final class TranscriptRecord {
             speakers = try container.decode([Speaker].self, forKey: .speakers)
             utterances = try container.decode([Utterance].self, forKey: .utterances)
             corrections = try container.decodeIfPresent(Corrections.self, forKey: .corrections) ?? Corrections()
+            speakerCount = try container.decodeIfPresent(Int.self, forKey: .speakerCount)
             summary = try container.decodeIfPresent(Summary.self, forKey: .summary)
         }
     }

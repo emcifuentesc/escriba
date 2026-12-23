@@ -53,7 +53,7 @@ final class LiveSessionFeature: LiveSessionHost {
     var transcriptID: Transcript.ID? { runner.recording?.id ?? runner.recovering?.id }
     var missingPermissions: [Permission] { permissions.missingPermissions(for: .liveSession) }
 
-    func start(_ sourceApp: SourceApp, language: Language) throws {
+    func start(_ sourceApp: SourceApp, language: Language, speakerCount: Int? = nil) throws {
         guard state == .idle else { throw LiveSessionFeatureError.busy }
         permissions.refresh()
         guard missingPermissions.isEmpty else { throw LiveSessionFeatureError.missingPermissions(missingPermissions) }
@@ -63,6 +63,7 @@ final class LiveSessionFeature: LiveSessionHost {
             id: id,
             sourceApp: sourceApp,
             language: language,
+            speakerCount: speakerCount,
             folder: folder,
             silenceTimeout: .seconds(silenceTimeoutMinutes * 60),
             drafting: Drafting(voiceActivity: voiceActivity) { [model] in try await model.readyTranscriber() }

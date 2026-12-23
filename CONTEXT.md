@@ -131,6 +131,7 @@ _Avoid_: Jobs, batch
 - A **Live Session** produces a **Draft Transcript** until it stops, then is **Finalized**
 - **Speaker Labels** can only be assigned after **Finalize**, because **Speakers** in a **Draft Transcript** are temporary
 - After **Finalize**, the user may edit an **Utterance**'s text, **Reassign** it, or **Merge Speakers**. Re-running **Finalize** on an edited **Transcript** must not silently discard those corrections
+- The user may say how many **Speakers** a **Transcript** has, not counting **Me**; otherwise diarization finds out
 - **Speakers** are recognized across **Transcripts** only by suggestion: after **Finalize**, a **Speaker** who sounds like a **Known Voice** gets its **Speaker Label** as a suggestion. **Me** is never matched, and no two **Speakers** of one **Transcript** get the same suggestion
 
 ## Example dialogue

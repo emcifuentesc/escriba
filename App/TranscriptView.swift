@@ -172,6 +172,8 @@ struct TranscriptView: View {
                         Button(language.name) { refinalize(in: language) }
                     }
                 }
+                Picker("Number of Speakers", selection: speakerCount) { SpeakerCountOptions(besidesMe: hasMe) }
+                    .pickerStyle(.menu)
             }
             .disabled(!canRefinalize)
             .help(live != nil
@@ -251,8 +253,21 @@ struct TranscriptView: View {
 
     private func refinalize(in language: Language) {
         player?.pause()
-        library.refinalize(transcript, language: language, undoManager: undoManager)
+        library.refinalize(transcript, language: language, speakerCount: transcript.speakerCount, undoManager: undoManager)
     }
+
+    /// Choosing a number Finalizes again right away, to look for that many.
+    private var speakerCount: Binding<Int?> {
+        Binding(
+            get: { transcript.speakerCount },
+            set: { count in
+                player?.pause()
+                library.refinalize(transcript, language: transcript.language, speakerCount: count, undoManager: undoManager)
+            }
+        )
+    }
+
+    private var hasMe: Bool { transcript.libraryTracks.contains { $0.role == .me } }
 
     @ViewBuilder
     private func utteranceMenu(_ index: Int) -> some View {

@@ -52,6 +52,17 @@ import Testing
         #expect(diarizer.receivedLengths == [Self.sourceApp.samples.count])
     }
 
+    @Test(arguments: [nil, 3]) func theDiarizerLooksForTheSpeakersTheUserCounted(count: Int?) async throws {
+        let diarizer = ScriptedDiarizer([("A", 0, 10)])
+        let prior = Transcript(title: "Weekly sync", language: .spanish, speakerCount: count)
+
+        let transcript = try await Finalizer(transcriber: WordSampleTranscriber(), diarizer: diarizer)
+            .finalize(tracks: [Self.microphone, Self.sourceApp], language: .spanish, prior: prior)
+
+        #expect(diarizer.receivedSpeakerCounts == [count])
+        #expect(transcript.speakerCount == count)
+    }
+
     /// The diarizer would split the microphone in two if it were asked; Me stays one Speaker.
     @Test func meIsOneSpeakerWhateverTheDiarizerWouldHear() async throws {
         let diarizer = ScriptedDiarizer([("A", 0, 1), ("B", 1, 10)])
