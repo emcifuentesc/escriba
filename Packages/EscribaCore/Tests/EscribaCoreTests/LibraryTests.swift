@@ -19,7 +19,8 @@ import Testing
                     TimedWord(text: "todos.", start: 0.85, end: 1.2),
                 ]),
             ],
-            originalFileBookmark: Data([9, 8, 7])
+            originalFileBookmark: Data([9, 8, 7]),
+            speakerCount: 2
         )
     }
 

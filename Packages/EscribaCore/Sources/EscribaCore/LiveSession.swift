@@ -32,6 +32,7 @@ public final class LiveSessionRecording {
         id: UUID = UUID(),
         sourceApp: SourceApp,
         language: Language,
+        speakerCount: Int? = nil,
         folder: URL,
         drafting: Drafting? = nil,
         onDraft: @escaping @MainActor (Transcript, Utterance, Duration?) -> Void = { _, _, _ in }
@@ -51,7 +52,8 @@ public final class LiveSessionRecording {
             createdAt: startedAt,
             language: language,
             speakers: [LiveDraft.me],
-            libraryTracks: [Self.microphoneTrack, Self.sourceAppTrack]
+            libraryTracks: [Self.microphoneTrack, Self.sourceAppTrack],
+            speakerCount: speakerCount
         )
         if let drafting {
             liveDraft = LiveDraft(drafting, draft: draft) { [weak self] update in

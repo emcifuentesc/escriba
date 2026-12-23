@@ -34,7 +34,7 @@ public final class LiveSessionRunner {
     @ObservationIgnored private weak var host: (any LiveSessionHost)?
     @ObservationIgnored private let tickInterval: Duration
     @ObservationIgnored private let now: @MainActor () -> ContinuousClock.Instant
-    @ObservationIgnored private var starting: (id: UUID, sourceApp: SourceApp, language: Language, folder: URL, drafting: Drafting?)?
+    @ObservationIgnored private var starting: (id: UUID, sourceApp: SourceApp, language: Language, speakerCount: Int?, folder: URL, drafting: Drafting?)?
     @ObservationIgnored private var startError: (any Error)?
     /// What the next `.finalize` Finalizes: a stopped recording, or an interrupted session being recovered.
     @ObservationIgnored private var recorded: (transcript: Transcript, folder: URL)?
@@ -57,11 +57,13 @@ public final class LiveSessionRunner {
     }
 
     /// Starts recording `sourceApp` and the microphone into `folder`, with a Draft Transcript when given `drafting`.
+    /// `speakerCount` is how many people besides Me, if the user knows.
     /// Does nothing unless idle; on failure `folder` is removed and the session stays idle.
     public func start(
         id: UUID = UUID(),
         sourceApp: SourceApp,
         language: Language,
+        speakerCount: Int? = nil,
         folder: URL,
         silenceTimeout: Duration = LiveSession.defaultSilenceTimeout,
         silenceGrace: Duration = LiveSession.defaultSilenceGrace,
@@ -69,7 +71,7 @@ public final class LiveSessionRunner {
     ) throws {
         guard session.state == .idle else { return }
         session = LiveSession(silenceTimeout: silenceTimeout, silenceGrace: silenceGrace)
-        starting = (id, sourceApp, language, folder, drafting)
+        starting = (id, sourceApp, language, speakerCount, folder, drafting)
         send(.start)
         if let startError {
             self.startError = nil
@@ -120,6 +122,7 @@ public final class LiveSessionRunner {
                     id: starting.id,
                     sourceApp: starting.sourceApp,
                     language: starting.language,
+                    speakerCount: starting.speakerCount,
                     folder: starting.folder,
                     drafting: starting.drafting
                 ) { [weak self] draft, utterance, latency in

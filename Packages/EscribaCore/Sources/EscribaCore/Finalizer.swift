@@ -51,7 +51,7 @@ public struct Finalizer: Sendable {
     }
 
     /// Transcribes and diarizes every track and returns `prior` (which supplies the id, title, creation date,
-    /// Original File and Library tracks) with its Speakers and Utterances replaced, recorded in `language`, and no
+    /// Original File, Library tracks and the number of Speakers to find) with its Speakers and Utterances replaced, recorded in `language`, and no
     /// corrections; `Refinalization(carryingOver:to:)` carries them over afterwards.
     /// Each track's voices are its own: the same person on two tracks is two Speakers. A `.me` track is not diarized:
     /// it is the single Speaker **Me**.
@@ -75,7 +75,7 @@ public struct Finalizer: Sendable {
             switch track.role {
             case .diarized:
                 // Diarization runs on the Neural Engine while the transcriber has the GPU, so the two overlap.
-                async let diarizing = diarizer.diarize(track.samples) { meter.diarized(index, fraction: $0) }
+                async let diarizing = diarizer.diarize(track.samples, speakerCount: prior.speakerCount) { meter.diarized(index, fraction: $0) }
                 pieces = try await transcribe(track, language: language, checkpoint: checkpoint) { meter.transcribed(index, samples: $0) }
                 diarization = try await diarizing
             case .me:
@@ -123,6 +123,7 @@ public struct Finalizer: Sendable {
             utterances: utterances,
             originalFileBookmark: prior.originalFileBookmark,
             libraryTracks: prior.libraryTracks,
+            speakerCount: prior.speakerCount,
             summary: prior.summary
         )
     }

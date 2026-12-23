@@ -29,7 +29,7 @@ struct KnownVoiceThresholdTests {
         var voices: [Voice] = []
         for (file, names) in Self.recordings {
             let track = try await AudioDecoder.decode(GoldenAudio.directory.appending(path: file))
-            let diarization = try await diarizer.diarize(track.samples) { _ in }
+            let diarization = try await diarizer.diarize(track.samples, speakerCount: nil) { _ in }
             var keys: [String] = []
             for turn in diarization.turns.sorted(by: { $0.start < $1.start }) where !keys.contains(turn.speakerKey) {
                 keys.append(turn.speakerKey)

@@ -14,6 +14,7 @@ public struct FileTranscription: Sendable {
     public func run(
         _ url: URL,
         language: Language = .auto,
+        speakerCount: Int? = nil,
         progress: @escaping @Sendable (Double) -> Void = { _ in },
         checkpoint: @escaping @Sendable () async throws -> Void = {}
     ) async throws -> Transcript {
@@ -22,7 +23,8 @@ public struct FileTranscription: Sendable {
         let prior = Transcript(
             title: url.deletingPathExtension().lastPathComponent,
             language: language,
-            originalFileBookmark: try OriginalFile.bookmark(url)
+            originalFileBookmark: try OriginalFile.bookmark(url),
+            speakerCount: speakerCount
         )
         return try await finalizer.finalize(tracks: [track], language: language, prior: prior, progress: progress, checkpoint: checkpoint)
     }

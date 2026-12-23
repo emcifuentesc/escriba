@@ -4,6 +4,24 @@ import Testing
 @testable import EscribaCore
 
 @Suite struct DiarizationTests {
+    @Test func voicesBeyondTheCountJoinTheOnesTheySoundLike() {
+        let heard = Diarization(
+            turns: [
+                .init(speakerKey: "ana", start: 0, end: 10), .init(speakerKey: "scrap", start: 10, end: 11),
+                .init(speakerKey: "ben", start: 11, end: 20), .init(speakerKey: "cough", start: 20, end: 20.5),
+            ],
+            embeddings: ["ana": [1, 0], "ben": [0, 1], "scrap": [0.2, 0.9], "cough": [0.9, 0.1]]
+        )
+
+        let merged = heard.merged(downTo: 2)
+
+        #expect(merged.turns.map(\.speakerKey) == ["ana", "ben", "ben", "ana"])
+        #expect(merged.turns.map(\.start) == heard.turns.map(\.start))
+        #expect(Set(merged.embeddings.keys) == ["ana", "ben"])
+        #expect(cosineSimilarity(merged.embeddings["ben"]!, [0, 1]) > 0.99)
+        #expect(heard.merged(downTo: 4) == heard)
+    }
+
     /// Six words, 0.4 s each with 0.2 s between them: w0 at 0.5–0.9 s, w1 at 1.1–1.5 s, … w5 at 3.5–3.9 s.
     static let sixWords = SyntheticSpeech(gaps: [0.2, 0.2, 0.2, 0.2, 0.2])
 
@@ -126,6 +144,7 @@ import Testing
 final class ScriptedDiarizer: Diarizer {
     private let diarization: Diarization
     private let lengths = Mutex<[Int]>([])
+    private let speakerCounts = Mutex<[Int?]>([])
 
     init(_ turns: [(String, TimeInterval, TimeInterval)], embeddings: [String: [Float]] = [:]) {
         diarization = Diarization(
@@ -135,9 +154,11 @@ final class ScriptedDiarizer: Diarizer {
     }
 
     var receivedLengths: [Int] { lengths.withLock { $0 } }
+    var receivedSpeakerCounts: [Int?] { speakerCounts.withLock { $0 } }
 
-    func diarize(_ samples: [Float], progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
+    func diarize(_ samples: [Float], speakerCount: Int?, progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
         lengths.withLock { $0.append(samples.count) }
+        speakerCounts.withLock { $0.append(speakerCount) }
         progress(1)
         return diarization
     }
@@ -147,7 +168,7 @@ final class ScriptedDiarizer: Diarizer {
 struct OneVoiceDiarizer: Diarizer {
     static let embedding: [Float] = [0.5, -0.5]
 
-    func diarize(_ samples: [Float], progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
+    func diarize(_ samples: [Float], speakerCount: Int?, progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
         progress(1)
         let end = Double(samples.count) / AudioTrack.sampleRate
         return Diarization(turns: [.init(speakerKey: "voice", start: 0, end: end)], embeddings: ["voice": Self.embedding])

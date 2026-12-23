@@ -25,6 +25,8 @@ public struct Transcript: Sendable, Equatable, Identifiable, Codable {
     public let originalFileBookmark: Data?
     /// The recorded tracks of a Live Session, kept in the Library. Empty for a File Transcription.
     public let libraryTracks: [LibraryTrack]
+    /// How many Speakers the user said there are, not counting **Me**. Nil lets diarization find out.
+    public var speakerCount: Int?
     /// Nil until the user summarizes the Transcript. Re-Finalize keeps it.
     public var summary: Summary?
 
@@ -39,6 +41,7 @@ public struct Transcript: Sendable, Equatable, Identifiable, Codable {
         corrections: Corrections = Corrections(),
         originalFileBookmark: Data? = nil,
         libraryTracks: [LibraryTrack] = [],
+        speakerCount: Int? = nil,
         summary: Summary? = nil
     ) {
         self.id = id
@@ -51,6 +54,7 @@ public struct Transcript: Sendable, Equatable, Identifiable, Codable {
         self.corrections = corrections
         self.originalFileBookmark = originalFileBookmark
         self.libraryTracks = libraryTracks
+        self.speakerCount = speakerCount
         self.summary = summary
     }
 

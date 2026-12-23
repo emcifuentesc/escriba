@@ -1,6 +1,7 @@
 import AppKit
 import EscribaCore
 import Observation
+import SwiftUI
 import os
 import UniformTypeIdentifiers
 
@@ -81,13 +82,18 @@ final class LibraryModel {
         panel.prompt = "Transcribe"
         panel.allowedContentTypes = Self.supportedTypes
         panel.allowsMultipleSelection = true
+        let options = FileTranscriptionOptions()
+        let accessory = NSHostingView(rootView: FileTranscriptionOptionsView(options: options))
+        accessory.frame.size = accessory.fittingSize
+        panel.accessoryView = accessory
+        panel.isAccessoryViewDisclosed = true
         guard panel.runModal() == .OK else { return }
-        transcribe(panel.urls)
+        transcribe(panel.urls, speakerCount: options.speakerCount)
     }
 
-    /// Adds each file to the Queue, in order, and returns their Queue items. None when the Library couldn't be opened.
+    /// Adds each file to the Queue, in order, looking for `speakerCount` Speakers in each if given, and returns their Queue items. None when the Library couldn't be opened.
     @discardableResult
-    func transcribe(_ urls: [URL]) -> [QueueItem.ID] {
+    func transcribe(_ urls: [URL], speakerCount: Int? = nil) -> [QueueItem.ID] {
         guard library != nil, !urls.isEmpty else { return [] }
         let items = urls.map { url in
             queue.enqueue(url.lastPathComponent) { [model, diarizer] report, checkpoint in
@@ -98,7 +104,7 @@ final class LibraryModel {
                     report(.decoding, 0)
                     // FileTranscription reports 0 once decoding is done, then the Finalize pass's progress.
                     return try await FileTranscription(transcriber: transcriber, diarizer: diarizer)
-                        .run(url, progress: { report(.finalizing, $0) }, checkpoint: checkpoint)
+                        .run(url, speakerCount: speakerCount, progress: { report(.finalizing, $0) }, checkpoint: checkpoint)
                 } catch {
                     Self.log.error("Transcribing \(url.lastPathComponent, privacy: .public) stopped: \(error, privacy: .public)")
                     throw error
@@ -184,15 +190,18 @@ final class LibraryModel {
         windowRequests += 1
     }
 
-    /// Queues a Finalize pass over the Transcript's audio, in `language`. When it finishes, the corrections the
+    /// Queues a Finalize pass over the Transcript's audio, in `language`, looking for `speakerCount` Speakers besides
+    /// Me, or as many as diarization hears when nil. When it finishes, the corrections the
     /// Transcript has by then are carried over; if some can't be, nothing changes until the user accepts losing them.
-    func refinalize(_ transcript: Transcript, language: Language, undoManager: UndoManager?) {
+    func refinalize(_ transcript: Transcript, language: Language, speakerCount: Int?, undoManager: UndoManager?) {
         guard let library, case .available(let url) = audioSource(for: transcript.id) else {
             failure = "The audio of \(transcript.title) is missing, so it can't be re-Finalized."
             return
         }
         let folder = library.folder(for: transcript.id)
-        queue.enqueue(transcript.title, work: { [model, diarizer] report, checkpoint in
+        var prior = transcript
+        prior.speakerCount = speakerCount
+        queue.enqueue(transcript.title, work: { [model, prior, diarizer] report, checkpoint in
             guard let transcriber = try await model.readyTranscriber() else { throw ModelUnavailable() }
             try await diarizer.prepare { report(.preparing, $0) }
             report(.decoding, 0)
@@ -204,7 +213,7 @@ final class LibraryModel {
                 .finalize(
                     tracks: tracks,
                     language: language,
-                    prior: transcript,
+                    prior: prior,
                     progress: { report(.finalizing, $0) },
                     checkpoint: checkpoint
                 )
