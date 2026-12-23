@@ -79,4 +79,21 @@ struct EchoFilterTests {
         let mine = Self.me("Thanks for joining.", at: 0.3)
         #expect(EchoFilter.removingEcho(from: [mine], system: []) == [mine])
     }
+
+    /// Headphones leaking: the words don't match the Source App's, but the microphone hardly heard them.
+    @Test(arguments: [(-45, -20, true), (-27, -20, false), (-15, -20, false), (-45, -90, false)])
+    func anUtteranceFarQuieterThanTheSourceAppIsFaintEcho(micLevel: Double, systemLevel: Double, isEcho: Bool) {
+        func tone(_ level: Double) -> [Float] {
+            [Float](repeating: Float(pow(10, level / 20)), count: Int(3 * AudioTrack.sampleRate))
+        }
+        let utterance = Utterance(speaker: 1, start: 1, end: 2, text: "lo estoy llamando", words: [])
+
+        #expect(EchoFilter.isFaintEcho(utterance, mic: tone(micLevel), system: tone(systemLevel)) == isEcho)
+    }
+
+    @Test func speechAfterTheSourceAppTrackEndsIsNotFaintEcho() {
+        let utterance = Utterance(speaker: 1, start: 5, end: 6, text: "adiós", words: [])
+
+        #expect(!EchoFilter.isFaintEcho(utterance, mic: [Float](repeating: 0.001, count: 160_000), system: [0.5, 0.5]))
+    }
 }
