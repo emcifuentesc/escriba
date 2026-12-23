@@ -155,11 +155,14 @@ public struct Finalizer: Sendable {
     private func withoutEcho(_ drafts: [Draft], tracks: [AudioTrack]) -> [Draft] {
         let system = drafts.filter { tracks[$0.voice.track].role == .diarized }.map(\.utterance)
         guard !system.isEmpty else { return drafts }
+        let systemTracks = tracks.filter { $0.role == .diarized }
         return drafts.flatMap { draft in
             guard tracks[draft.voice.track].role == .me else { return [draft] }
-            return EchoFilter.removingEcho(from: [draft.utterance], system: system).map {
-                Draft(voice: draft.voice, start: $0.start, end: $0.end, text: $0.text, words: $0.words)
-            }
+            return EchoFilter.removingEcho(from: [draft.utterance], system: system)
+                .filter { utterance in
+                    !systemTracks.contains { EchoFilter.isFaintEcho(utterance, mic: tracks[draft.voice.track].samples, system: $0.samples) }
+                }
+                .map { Draft(voice: draft.voice, start: $0.start, end: $0.end, text: $0.text, words: $0.words) }
         }
     }
 

@@ -36,7 +36,7 @@ The single app (Zoom, a browser, Teams…) whose audio a **Live Session** captur
 _Avoid_: Target, tapped process
 
 **Echo**:
-Audio from the **Source App** that the microphone picks up from the speakers. It must never be attributed to **Me**.
+Audio from the **Source App** that the microphone picks up from the speakers or headphones. It must never be attributed to **Me**.
 
 ### Language
 
