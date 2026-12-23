@@ -7,8 +7,8 @@ cohere-metal can't load Cohere's Hugging Face checkpoint directly; it needs a bu
 - **Cohere's checkpoint directly**: not readable by the engine.
 - **Run `export.py` inside the app**: requires shipping or finding Python with torch, a fragile download of about 2 GB.
 - **Community bundles already on Hugging Face** (e.g. `*/cohere-transcribe-2.0-nano-metal-q8q4`): free, but they can vanish or change, their export version is unknown (timestamps may silently fail), and their provenance is unverified. An acceptable fallback if pinned to a commit hash.
-- **The 2.15B model**: more accurate, but no word timestamps and about 4 GB of GPU memory, which breaks diarization alignment and word-level playback.
+- **The 2.15B model**: more accurate, but at the time it had no word timestamps and took about 4 GB of GPU memory, which breaks diarization alignment and word-level playback. ADR 0008 offers it as an option now that both are solved.
 
 ## Consequences
 
-Bumping cohere-metal is a deliberate release step: re-export, upload, and update the pinned revision and hash. Settings offers a custom model folder as an escape hatch.
+Bumping cohere-metal is a deliberate release step: re-export each model and, if its weights changed, upload it and update its pinned revision and hashes. Settings offers a custom model folder as an escape hatch.

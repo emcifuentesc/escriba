@@ -1,0 +1,11 @@
+{
+  "cohereMetalCommit": "6a63cfa0d53b4153ec0430e861e3fc058f007e48",
+  "huggingFaceRepo": "snakebird/cohere-transcribe-2.0-metal-q8q4",
+  "revision": "f1b912a680a7d42f163b61a6bad28cf827310bb8",
+  "files": [
+    { "path": "alignment.json", "sha256": "8d9588869cf05c4244e33fd797fafb38677d30ff9fc18f27f50a805d228551f3", "size": 599106 },
+    { "path": "index.json", "sha256": "aaec5debb34adc33d26918873953c5e10ebe948d82c41ac4a4243c6c39e043fa", "size": 181231 },
+    { "path": "vocab.json", "sha256": "71fdbd5e26b07d5310d59ab46e3dda6e2bc9f143e9ed21a4c47b14ab1604517e", "size": 170589 },
+    { "path": "weights.bin", "sha256": "c2833247322e2fd0c3d2b5e3390596ca7b9d0911a5eab475a598579740e04af2", "size": 2192146432 }
+  ]
+}

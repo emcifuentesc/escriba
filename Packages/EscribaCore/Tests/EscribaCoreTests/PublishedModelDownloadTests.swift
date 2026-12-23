@@ -2,13 +2,13 @@ import Foundation
 import Testing
 @testable import EscribaCore
 
-/// Downloads the published bundle from Hugging Face with the real provisioner.
+/// Downloads the published bundles from Hugging Face with the real provisioner.
 /// Set `ESCRIBA_LIVE_DOWNLOAD_DIR` to a scratch folder to run it; interrupt and rerun to exercise resume.
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["ESCRIBA_LIVE_DOWNLOAD_DIR"] != nil))
 struct PublishedModelDownloadTests {
-    @Test func committedManifestDownloadsAndVerifies() async throws {
+    @Test(arguments: SpeechModel.allCases) func committedManifestDownloadsAndVerifies(model: SpeechModel) async throws {
         let directory = URL(filePath: ProcessInfo.processInfo.environment["ESCRIBA_LIVE_DOWNLOAD_DIR"]!, directoryHint: .isDirectory)
-        let manifest = try ModelManifest(json: Data(contentsOf: ModelManifestTests.repoRoot.appending(path: "App/Resources/model-manifest.json")))
+        let manifest = try ModelManifest(json: Data(contentsOf: ModelManifestTests.repoRoot.appending(path: "App/Resources/\(model.manifestName).json")))
         guard case .published(let pinned) = manifest.publication else {
             Issue.record("manifest is not published")
             return

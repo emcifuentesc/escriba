@@ -75,6 +75,8 @@ A Transcript passed to an action that wants text becomes its text. The actions f
 
 On first launch Escriba downloads the model bundle (about 485 MB) from a pinned Hugging Face revision ([snakebird/cohere-transcribe-2.0-nano-metal-q8q4](https://huggingface.co/snakebird/cohere-transcribe-2.0-nano-metal-q8q4)) into `~/Library/Application Support/Escriba/models/`, and checks every file's SHA-256. An interrupted download resumes on the next launch. Settings can point Escriba at a different bundle folder instead.
 
+Settings also offers **High Accuracy**, Cohere Transcribe 2.0 with 2.15 billion parameters ([snakebird/cohere-transcribe-2.0-metal-q8q4](https://huggingface.co/snakebird/cohere-transcribe-2.0-metal-q8q4), about 2.2 GB). It makes fewer mistakes, most of all in meetings and when languages are mixed. It takes about three times as long as the standard model and uses about 2 GB of GPU memory. The current model keeps working while the other one downloads, and either can be deleted while it isn't in use. Both use the same models to tell Speakers apart.
+
 Telling Speakers apart uses [FluidAudio](https://github.com/FluidInference/FluidAudio)'s offline diarization models (about 22 MB), downloaded the first time they're needed.
 
 ## Contributing
@@ -83,7 +85,7 @@ Building from source, the test suites and trial runs are described in [CONTRIBUT
 
 ## Attribution
 
-Escriba transcribes with **Cohere Transcribe 2.0 Nano** by [Cohere Labs](https://cohere.com/research), licensed under the Apache License 2.0. The model weights are Cohere's and are not covered by Escriba's MIT license. The bundle Escriba downloads was converted from Cohere's checkpoint for use with cohere-metal.
+Escriba transcribes with **Cohere Transcribe 2.0 Nano**, or **Cohere Transcribe 2.0** if you choose High Accuracy, by [Cohere Labs](https://cohere.com/research), licensed under the Apache License 2.0. The model weights are Cohere's and are not covered by Escriba's MIT license. The bundles Escriba downloads were converted from Cohere's checkpoints for use with cohere-metal.
 
 The transcription engine is [cohere-metal](https://github.com/BradleyFarquharson/cohere-metal) by Bradley Farquharson, licensed under the MIT License.
 

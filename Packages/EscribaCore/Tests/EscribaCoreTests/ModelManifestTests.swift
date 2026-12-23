@@ -17,8 +17,12 @@ import Testing
         """#.utf8))
     }
 
-    @Test func committedManifestIsPublishedAndPinsTheSameCohereMetalCommitAsThePackage() throws {
-        let json = try Data(contentsOf: Self.repoRoot.appending(path: "App/Resources/model-manifest.json"))
+    @Test(arguments: [
+        (SpeechModel.nano, "snakebird/cohere-transcribe-2.0-nano-metal-q8q4"),
+        (.large, "snakebird/cohere-transcribe-2.0-metal-q8q4"),
+    ])
+    func committedManifestIsPublishedAndPinsTheSameCohereMetalCommitAsThePackage(model: SpeechModel, repo: String) throws {
+        let json = try Data(contentsOf: Self.repoRoot.appending(path: "App/Resources/\(model.manifestName).json"))
         let packageSwift = try String(contentsOf: Self.repoRoot.appending(path: "Packages/EscribaCore/Package.swift"), encoding: .utf8)
 
         let manifest = try ModelManifest(json: json)
@@ -28,7 +32,7 @@ import Testing
             return
         }
         #expect(pinned.url(for: manifest.files[0]).absoluteString.hasPrefix(
-            "https://huggingface.co/snakebird/cohere-transcribe-2.0-nano-metal-q8q4/resolve/"))
+            "https://huggingface.co/\(repo)/resolve/"))
         #expect(Set(manifest.files.map(\.path)) == ["weights.bin", "index.json", "vocab.json", "alignment.json"])
         #expect(packageSwift.contains(#"revision: "\#(manifest.cohereMetalCommit)""#))
     }
@@ -65,6 +69,16 @@ import Testing
 }
 
 @Suite struct ModelSettingsTests {
+    @Test func modelIsNanoUntilAnotherIsChosen() {
+        let suiteName = "EscribaCoreTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        #expect(ModelSettings(defaults: defaults).model == .nano)
+        ModelSettings(defaults: defaults).model = .large
+        #expect(ModelSettings(defaults: defaults).model == .large)
+    }
+
     @Test func customFolderPersistsAndClears() {
         let suiteName = "EscribaCoreTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

@@ -84,7 +84,7 @@ public final class ModelProvisioner: Sendable {
 
     private func provision(_ pinned: ModelManifest.PinnedRevision) async throws -> ModelBundle {
         let folder = modelsDirectory.appending(path: pinned.revision, directoryHint: .isDirectory)
-        let totalBytes = manifest.files.reduce(0) { $0 + $1.size }
+        let totalBytes = manifest.totalSize
         var completedBytes: Int64 = 0
         for file in manifest.files {
             try await ensureFile(file, in: folder, from: pinned) { written in

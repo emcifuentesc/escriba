@@ -1,5 +1,5 @@
 {
-  "cohereMetalCommit": "03ee5b8c0597c8bd414875944ddacbac96985d58",
+  "cohereMetalCommit": "6a63cfa0d53b4153ec0430e861e3fc058f007e48",
   "huggingFaceRepo": "snakebird/cohere-transcribe-2.0-nano-metal-q8q4",
   "revision": "23e893b49131b5ae536cc4179c9bd5973936d95e",
   "files": [

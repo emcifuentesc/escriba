@@ -164,6 +164,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ShortcutsDependencies.register(self)
         checkChip()
         modelState.provision()
+        // `-UseModel <nano|large>` at launch switches to it, so a trial run can drive it without clicking.
+        if let model = UserDefaults.standard.string(forKey: "UseModel").flatMap(SpeechModel.init(rawValue:)) {
+            modelState.use(model)
+        }
         language.start()
         dictation.refresh()
         WindowSnapshots.startIfRequested()

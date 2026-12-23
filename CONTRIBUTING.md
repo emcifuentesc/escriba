@@ -37,7 +37,7 @@ ESCRIBA_MODEL_FOLDER=/path/to/bundle swift test --filter Golden
 It takes a few minutes. The first run downloads the diarization models into the app's folder. It checks that:
 
 - every fixture is transcribed as a File Transcription within its word error rate, with one Speaker per voice and every Utterance on the right Speaker. The English conversation is longer than 30 s, so a word lost or repeated where two chunks meet counts against it.
-- the dictation fixture is inserted within 150 ms of releasing the hotkey, five times, after an idle long enough for the GPU to clock down. It is also inserted within 150 ms while a long File Transcription is running, because the Queue yields to Dictation. The same run without yielding prints how long Dictation waits behind the chunk in flight.
+- the dictation fixture is inserted within 150 ms of releasing the hotkey (200 ms with the High Accuracy model), five times, after an idle long enough for the GPU to clock down. It is also inserted within that time while a long File Transcription is running, because the Queue yields to Dictation. The same run without yielding prints how long Dictation waits behind the chunk in flight.
 - during a Live Session, each Draft Utterance arrives within 1 s of the speaker pausing. The dictation fixture is fed three times, with silence after each, at real-time pace through the real Silero VAD and transcriber. The first run downloads the Silero model.
 - Spanish dictated with the Active Language set to Spanish and to Auto comes out as the Spanish spoken.
 - an hour of audio is Finalized with diarization within 90 s, measured on the English conversation repeated to about five minutes. The target is for an M3 Pro.
@@ -68,6 +68,8 @@ ESCRIBA_CAPTURE_TESTS=1 ESCRIBA_MODEL_FOLDER=/path/to/bundle swift test --filter
 To try the app without touching your Library, launch it with another store: `open -n Escriba.app --args -LibraryStorePath /tmp/escriba-trial/Library.store`.
 
 A trial run can start and stop a Live Session without clicking: `open -n Escriba.app --args -LibraryStorePath /tmp/escriba-trial/Library.store -StartLiveSession <Source App pid or bundle ID> -StopLiveSessionAfter 60`. Launch it with `open`, not the binary, so macOS checks Escriba's own permissions rather than the terminal's.
+
+A trial run never saves the model it uses, so your own choice stays. `-UseModel <nano|large>` switches model at launch, and `-ModelsDirectory <folder>` keeps its downloads out of your models folder.
 
 ## Releasing
 

@@ -5,11 +5,12 @@ import Testing
 
 extension Golden {
     @MainActor @Suite struct Dictation {
-        static let latencyTarget = Duration.milliseconds(150)
+        static let latencyTarget = GoldenAudio.dictationLatencyTarget
 
-        /// From #14: the dictation fixture (at least 5 s) is inserted within 150 ms of releasing the hotkey, five times,
-        /// each after an idle long enough for the GPU to clock down, as between real Dictations.
-        @Test func insertedWithin150msOfReleaseAndWithinItsWordErrorRate() async throws {
+        /// From #14: the dictation fixture (at least 5 s) is inserted within the latency target of releasing the
+        /// hotkey (150 ms with Nano), five times, each after an idle long enough for the GPU to clock down, as between
+        /// real Dictations.
+        @Test func insertedSoonAfterReleaseAndWithinItsWordErrorRate() async throws {
             let fixture = try GoldenAudio.fixture("dictation-en")
             let samples = try await Self.samples(of: fixture)
             let (runner, inserter) = Self.runner(dictating: samples, with: try await GoldenAudio.transcriber(), activity: nil)
@@ -143,7 +144,7 @@ extension Golden {
         }
 
         /// The inserter writes to a private pasteboard and never pastes, so nothing reaches the frontmost app. The real
-        /// sounds play, quietly, so their cost counts against the 150 ms.
+        /// sounds play, quietly, so their cost counts against the target.
         private static func runner(
             dictating samples: [Float],
             with transcriber: CohereMetalTranscriber,
