@@ -16,8 +16,7 @@ final class SettingsNavigation {
 
     func show(_ tab: SettingsTab, with openSettings: OpenSettingsAction) {
         self.tab = tab
-        openSettings()
-        NSApp.activate()
+        AppSwitcherPresence.open { openSettings() }
     }
 }
 
